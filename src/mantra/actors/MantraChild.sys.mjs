@@ -21,6 +21,12 @@
 // config's "vimKeys". Esc in a text field leaves the field, after the page
 // had its chance to use Esc.
 //
+// Page commands (scrolling, link hints, visual mode, video speed; see
+// pagekeys.sys.mjs) run here without asking the browser window. While a
+// mode is on (hints, visual, pass-through) it gets the keys first. A held
+// scroll key repeats. What you typed so far ("g", "5") goes to the window,
+// which shows the keys that can follow.
+//
 // It answers the browser window's requests for page data (links, headings,
 // text matches, media) and acts on one item when asked. Requests only come
 // from the browser window; the page can't send them. See pagedata.sys.mjs.
@@ -29,8 +35,9 @@
 // <Space>e and <Space>: while the vim layer is off.
 
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
-import { keyName, NormalMode, vimKeyMap } from "chrome://sine/content/mantra/keys.sys.mjs";
+import { keyName, NormalMode, vimKeyMap, PAGE_ACTIONS } from "chrome://sine/content/mantra/keys.sys.mjs";
 import * as Page from "chrome://sine/content/mantra/pagedata.sys.mjs";
+import { PageKeys, REPEATABLE } from "chrome://sine/content/mantra/pagekeys.sys.mjs";
 
 const FROM_PAGE = new Set(["toggle-sidebar", "commands"]);
 const TRUSTED_KEY_WINDOW_MS = 500;
@@ -95,8 +102,31 @@ export class MantraChild extends JSWindowActorChild {
   #normal = new NormalMode({
     setTimeout,
     clearTimeout,
-    run: (command, arg) => this.#send("Mantra:Normal", { command, arg }),
+    run: (command, arg, count) => {
+      if (PAGE_ACTIONS.has(command)) this.#runPage(command, count);
+      else this.#send("Mantra:Normal", { command, arg, count });
+    },
+    onPending: typed => this.#send("Mantra:Pending", { typed }),
   });
+  #pageKeys = new PageKeys(this, {
+    notice: (kind, value = 0) => this.#send("Mantra:Notice", { kind, value }),
+    copy: text => {
+      try {
+        Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(String(text));
+      } catch (error) {
+        console.error("[mantra] can't copy", error);
+      }
+    },
+  });
+  // The key name and page command of the last normal-mode key, so a held
+  // scroll key repeats.
+  #lastKeyName = null;
+  #lastPage = null;
+
+  #runPage(id, count) {
+    this.#lastPage = { id, name: this.#lastKeyName };
+    this.#pageKeys.run(id, { count });
+  }
 
   handleEvent(event) {
     if (this.#replaying) return;
@@ -121,7 +151,7 @@ export class MantraChild extends JSWindowActorChild {
   }
 
   // A request for page data. Returns the answer to the browser window.
-  #page({ op, id, text, index, action, value }) {
+  #page({ op, id, text, index, action, value, count }) {
     const doc = this.document;
     if (!doc) return null;
     const num = n => (Number.isInteger(n) && n >= 0 ? n : -1);
@@ -134,13 +164,44 @@ export class MantraChild extends JSWindowActorChild {
       case "revealText": return Page.revealText(doc, String(text ?? "").slice(0, 200), num(index));
       case "media": return Page.media(doc);
       case "mediaDo": return Page.mediaDo(doc, String(action), Number(value));
+      // Find next: was the selection where it was before the search?
+      case "markSelection":
+        this.#markedRange = this.#selectedRange();
+        return { ok: true };
+      case "selectionMoved": {
+        const before = this.#markedRange;
+        const now = this.#selectedRange();
+        this.#markedRange = null;
+        if (!before || !now) return { moved: true };
+        // The same text can have different boundaries (the span, or the
+        // text inside it), so check for overlap. Touching ends don't count.
+        const starts = (range, node, offset) => range.comparePoint(node, offset) === 0
+          && !(range.endContainer === node && range.endOffset === offset);
+        try {
+          const overlap = starts(before, now.startContainer, now.startOffset) || starts(now, before.startContainer, before.startOffset);
+          return { moved: !overlap };
+        } catch {
+          return { moved: true };
+        }
+      }
+      case "action":
+        if (typeof id !== "string" || !PAGE_ACTIONS.has(id)) return null;
+        return { ok: this.#pageKeys.run(id, { count: num(count) || 1 }) };
       default: return null;
     }
+  }
+
+  #markedRange = null;
+
+  #selectedRange() {
+    const selection = this.contentWindow?.getSelection();
+    return selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null;
   }
 
   didDestroy() {
     this.#clearSpace();
     this.#normal.reset();
+    this.#pageKeys.exit();
   }
 
   // Section: commands sent as a page event
@@ -181,6 +242,17 @@ export class MantraChild extends JSWindowActorChild {
     if (event.isComposing || event.keyCode === 229) return;
     const { vim, space, menuDelay, leader, palette, sidebarRight, vimKeys } = settings();
 
+    // Hints, visual mode and pass-through take the keys first. The leader
+    // and the palette shortcut leave the mode and work as usual.
+    if (this.#pageKeys.mode) {
+      if (matchesShortcut(event, leader) || matchesShortcut(event, palette)) {
+        this.#pageKeys.exit();
+      } else {
+        if (this.#pageKeys.key(event)) this.#consume(event);
+        return;
+      }
+    }
+
     if (matchesShortcut(event, leader)) {
       this.#consume(event);
       if (!event.repeat) this.#startChord("leader");
@@ -212,9 +284,19 @@ export class MantraChild extends JSWindowActorChild {
       return;
     }
     if (event.key !== " " || !plain) {
-      if (event.repeat && !this.#normal.pending) return;
-      this.#normal.setMap(vimKeys);
       const name = keyName(event);
+      if (event.repeat && !this.#normal.pending) {
+        // A held scroll key keeps scrolling. Other held keys go to the page.
+        const last = this.#lastPage;
+        if (last && name === last.name && REPEATABLE.has(last.id)) {
+          this.#consume(event);
+          this.#pageKeys.run(last.id, { repeat: true });
+        }
+        return;
+      }
+      this.#lastPage = null;
+      this.#lastKeyName = name;
+      this.#normal.setMap(vimKeys);
       if (name && this.#normal.key(name)) this.#consume(event);
       return;
     }

@@ -6,8 +6,11 @@
 //                    which shows the menu right away)
 //   Mantra:Key    the next key of a chord the browser window has accepted
 //   Mantra:Normal a command bound to a normal-mode key of the vim layer,
-//                    with an optional one-letter argument. The browser
-//                    window checks it against the current key map.
+//                    with an optional one-letter argument and a count. The
+//                    browser window checks it against the current key map.
+//   Mantra:Pending the normal-mode keys typed so far, for the key menu
+//   Mantra:Notice  a fixed message name (and a number) the window shows as
+//                    a toast, such as "speed" after a video speed change
 // The parent answers Mantra:ChordEnd so the page gets its keys back.
 // The browser window can also hand a running chord to this page with
 // continueChord(), when a command switched to this tab while Space is held.
@@ -15,6 +18,7 @@
 const ALLOWED = new Set(["toggle-sidebar", "commands", "focus-sidebar", "palette"]);
 const SOURCES = new Set(["leader", "space", "space-hold"]);
 const MAX_KEY_LENGTH = 20; // Longest named key we care about is "ArrowRight".
+const MAX_TYPED_LENGTH = 24;
 
 export class MantraParent extends JSWindowActorParent {
   receiveMessage({ name, data }) {
@@ -31,10 +35,19 @@ export class MantraParent extends JSWindowActorParent {
       if (!win || typeof key !== "string" || !key || key.length > MAX_KEY_LENGTH) return this.#endChord();
       if (!win.mantra.chordKey({ key, ctrl: !!data.ctrl, alt: !!data.alt, meta: !!data.meta })) this.#endChord();
     } else if (name === "Mantra:Normal") {
-      const { command, arg = null } = data ?? {};
+      const { command, arg = null, count = 1 } = data ?? {};
       if (!win || typeof command !== "string" || command.length > 60) return;
       if (arg !== null && (typeof arg !== "string" || [...arg].length !== 1)) return;
-      this.#call(() => win.mantra.runVimKey(command, arg));
+      const n = Number.isInteger(count) && count >= 1 && count <= 999 ? count : 1;
+      this.#call(() => win.mantra.runVimKey(command, arg, n));
+    } else if (name === "Mantra:Pending") {
+      const typed = data?.typed;
+      if (!win || typeof typed !== "string" || typed.length > MAX_TYPED_LENGTH) return;
+      this.#call(() => win.mantra.vimPending(typed));
+    } else if (name === "Mantra:Notice") {
+      const { kind, value = 0 } = data ?? {};
+      if (!win || typeof kind !== "string" || kind.length > 20 || !Number.isFinite(value)) return;
+      this.#call(() => win.mantra.notice(kind, value));
     }
   }
 

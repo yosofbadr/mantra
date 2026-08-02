@@ -6,10 +6,6 @@ import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspa
 from harness import *
 
 SK = "key-extension@example.invalid"
-def key_extension(on):
-    ex(f"""const {{ AddonManager }} = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
-    AddonManager.getAddonByID("{SK}").then(a => a && a.{'enable' if on else 'disable'}());""")
-
 TAB = "\ue004"; BACKSPACE = "\ue003"
 results = []
 def check(name, ok, detail=""):

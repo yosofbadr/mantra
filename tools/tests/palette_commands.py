@@ -5,10 +5,6 @@ import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspa
 from harness import *
 
 SK = "key-extension@example.invalid"
-def key_extension(on):
-    ex(f"""const {{ AddonManager }} = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
-    AddonManager.getAddonByID("{SK}").then(a => a && a.{'enable' if on else 'disable'}());""")
-
 TAB = ""; UP = ""; SHIFT = ""
 def leader(*keys):
     ex("gBrowser.selectedBrowser.focus()"); time.sleep(0.2)
@@ -20,7 +16,9 @@ def typ(text):
     act(*text); time.sleep(0.4)
 def page(title, body="x"):
     return f"data:text/html,<title>{title}</title>{body}"
+results = []
 def check(name, ok, detail=""):
+    results.append(bool(ok))
     print(("PASS " if ok else "FAIL ") + name, detail)
 
 TEST_TABS = "['Anchor','Zz1','Zz2','Zz3','Dupe','SplitA','SplitB','B2FolderTab']"
@@ -145,3 +143,4 @@ finally:
     act(ESC); act(ESC)
     clear_test_tabs()
     key_extension(True)
+    print(f"{sum(results)}/{len(results)} passed")

@@ -53,6 +53,21 @@ def _guard_off():
     except Exception as e: print("network guard: couldn't restore proxy settings:", e)
 atexit.register(_guard_off)
 
+# Another key extension: off while a test runs, then back to how it was before. It is
+# retired in the test profile (disabled), so normally it stays off.
+SK_ID = "key-extension@example.invalid"
+_sk_before = []
+def _aex(js):
+    return m.cmd("WebDriver:ExecuteAsyncScript", {"script": "const done = arguments[arguments.length - 1];\n(async () => {" + js + "})().then(done, e => done('ERR ' + e));", "args": []})["value"]
+def key_extension(on):
+    get = f"""const {{ AddonManager }} = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+    const a = await AddonManager.getAddonByID("{SK_ID}");"""
+    if not on:
+        _sk_before.append(_aex(get + " return !!a && a.isActive;"))
+        _aex(get + " if (a) await a.disable();")
+    elif _sk_before and _sk_before[0] is True:
+        _aex(get + " if (a) await a.enable();")
+
 compact = "return document.documentElement.getAttribute('zen-compact-mode')"
 st = "return {chord: mantra.chordActive, tab: gBrowser.tabs.indexOf(gBrowser.selectedTab), focus: (document.commandDispatcher.focusedElement||document.activeElement)?.localName}"
 META=""; ESC=""; ENTER=""; DOWN=""

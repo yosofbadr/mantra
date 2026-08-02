@@ -11,9 +11,6 @@ from harness import *
 SK = "key-extension@example.invalid"
 def aex(js):
     return m.cmd("WebDriver:ExecuteAsyncScript", {"script": "const done = arguments[arguments.length - 1];\n(async () => {" + js + "})().then(done, e => done('ERR ' + e));", "args": []})["value"]
-def key_extension(on):
-    aex(f"""const {{ AddonManager }} = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
-    const a = await AddonManager.getAddonByID("{SK}"); if (a) await a.{'enable' if on else 'disable'}();""")
 
 results = []
 def check(name, ok, detail=""):
@@ -153,7 +150,8 @@ try:
     check("F unload toast", toast().startswith("Unloaded") or toast().startswith("Nothing to unload"), toast())
     check("F D1C unloaded", tab_info("D1C")["pending"], tab_info("D1C"))
 
-    # G. Memory list shows sizes.
+    # G. Memory list shows sizes. F may have unloaded every web tab, so load one.
+    add(page("D1Mem")); time.sleep(1)
     run("tidy.memory", 1.5)
     r = rows()
     check("G memory rows have sizes", r and ("MB" in r[0] or "GB" in r[0]), (r[:3], pal_open(), toast()))

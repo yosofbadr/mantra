@@ -11,9 +11,6 @@ from harness import *
 SK = "key-extension@example.invalid"
 def aex(js):
     return m.cmd("WebDriver:ExecuteAsyncScript", {"script": "const done = arguments[arguments.length - 1];\n(async () => {" + js + "})().then(done, e => done('ERR ' + e));", "args": []})["value"]
-def key_extension(on):
-    aex(f"""const {{ AddonManager }} = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
-    const a = await AddonManager.getAddonByID("{SK}"); if (a) await a.{'enable' if on else 'disable'}();""")
 
 results = []
 def check(name, ok, detail=""):

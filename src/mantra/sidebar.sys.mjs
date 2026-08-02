@@ -1,0 +1,678 @@
+// Mantra sidebar browse mode: move through the sidebar's tabs and folders
+// with keys, like a file tree. j and k move a highlight (counts
+// work as in vim: 4j), relative numbers show how far each row is, and keys
+// act on the highlighted row or on the rows you selected. Enter opens the
+// tab, Esc goes back to the tab you started on.
+// No network code.
+
+import * as Ops from "./ops.sys.mjs";
+import * as Undo from "./undo.sys.mjs";
+import * as Move from "./movement.sys.mjs";
+import * as Keys from "./keys.sys.mjs";
+import * as Sources from "./palette/sources.sys.mjs";
+
+const HTML = "http://www.w3.org/1999/xhtml";
+// Attributes Mantra puts on rows while browsing. Removed on leave.
+const HL = "mantra-hl";
+const SEL = "mantra-sel";
+const YANK = "mantra-yank";
+const REL = "mantra-rel";
+// Folder attributes that change which rows are shown.
+const ROW_ATTRS = ["collapsed", "folder-active", "collapsedpinnedtabs"];
+
+function live(el) {
+  return !!el && el.isConnected && !el.closing;
+}
+
+function isFolder(el) {
+  return el?.localName === "zen-folder";
+}
+
+function isTab(el) {
+  return el?.localName === "tab";
+}
+
+// Zen's own `visible` getter knows about collapsed folders, the active tab
+// they keep showing and split panes. The fallback walks up the folders.
+function shown(el) {
+  try {
+    if (typeof el.visible === "boolean") return el.visible;
+  } catch {}
+  if (el.hidden) return false;
+  for (let f = el.group; f?.isZenFolder; f = f.group) {
+    if (f.collapsed && !el.hasAttribute?.("folder-active")) return false;
+  }
+  return true;
+}
+
+// The element that shows a row's number: the tab's content box, or the
+// folder's label.
+function numberBox(el) {
+  if (isTab(el)) return el.querySelector(".tab-content");
+  if (isFolder(el)) return el.querySelector(":scope > .tab-group-label-container");
+  return null;
+}
+
+function folderOf(tab) {
+  return tab?.group?.isZenFolder ? tab.group : null;
+}
+
+export class BrowseMode {
+  #win;
+  #doc;
+  #host;
+  #active = false;
+  #rows = [];
+  #at = null; // the highlighted row (an element, so it follows moves)
+  #index = 0; // its index, for when it disappears
+  #selected = new Set();
+  #yanked = [];
+  #count = "";
+  #pending = null; // "g", "z", "m" or "'"
+  #original = null;
+  #showedSidebar = null;
+  #touched = new Set();
+  #numbered = new Set();
+  #hud = null;
+  #help = false;
+  #frame = 0;
+  #observer = null;
+  #listeners = null;
+
+  // host: { toast(text), run(id), openActions(tabs), keysFor(id) }
+  constructor(win, host) {
+    this.#win = win;
+    this.#doc = win.document;
+    this.#host = host;
+  }
+
+  get active() {
+    return this.#active;
+  }
+
+  // Section: enter and leave
+
+  enter() {
+    if (this.#active) return;
+    const win = this.#win;
+    this.#active = true;
+    this.#original = Ops.currentTab(win);
+    this.#selected.clear();
+    this.#count = "";
+    this.#pending = null;
+    this.#help = false;
+    this.#rows = this.#computeRows();
+    this.#at = this.#rowFor(this.#original) ?? this.#firstLoose();
+    this.#showSidebar();
+    this.#doc.documentElement.setAttribute("mantra-browse", "");
+    this.#holdFocus();
+    this.#listen();
+    this.#render();
+  }
+
+  // restore: go back to the tab you started on. focusPage: give the keys
+  // back to the page.
+  leave({ restore = false, focusPage = true } = {}) {
+    if (!this.#active) return;
+    this.#active = false;
+    const win = this.#win;
+    this.#unlisten();
+    win.cancelAnimationFrame(this.#frame);
+    for (const el of this.#touched) {
+      el.removeAttribute(HL);
+      el.removeAttribute(SEL);
+      el.removeAttribute(YANK);
+    }
+    for (const box of this.#numbered) box.removeAttribute(REL);
+    this.#touched.clear();
+    this.#numbered.clear();
+    this.#selected.clear();
+    this.#yanked = [];
+    this.#rows = [];
+    this.#at = null;
+    this.#doc.documentElement.removeAttribute("mantra-browse");
+    if (this.#hud) this.#hud.hidden = true;
+    if (this.#showedSidebar) {
+      this.#showedSidebar.removeAttribute("zen-user-show");
+      this.#showedSidebar = null;
+    }
+    const original = this.#original;
+    this.#original = null;
+    if (restore && live(original) && original !== win.gBrowser.selectedTab) {
+      Sources.switchToTab(win, original).finally(() => focusPage && win.gBrowser.selectedBrowser.focus());
+      return;
+    }
+    if (focusPage) win.gBrowser.selectedBrowser.focus();
+  }
+
+  // In compact mode the sidebar may be hidden. Show it while browsing.
+  #showSidebar() {
+    const root = this.#doc.documentElement;
+    if (root.getAttribute("zen-compact-mode") !== "true") return;
+    const sidebar = this.#win.gZenCompactModeManager?.sidebar ?? this.#doc.getElementById("navigator-toolbox");
+    if (!sidebar || sidebar.hasAttribute("zen-user-show")) return;
+    sidebar.setAttribute("zen-user-show", "true");
+    this.#showedSidebar = sidebar;
+  }
+
+  // Keys go to the browser window, not the page, while browsing.
+  #holdFocus() {
+    const { gBrowser } = this.#win;
+    gBrowser.selectedBrowser.blur();
+    const focused = this.#doc.commandDispatcher.focusedElement;
+    if (focused?.localName === "browser") focused.blur();
+  }
+
+  #listen() {
+    const win = this.#win;
+    const box = win.gBrowser.tabContainer;
+    const later = () => this.#schedule();
+    const onSelect = () => {
+      this.#holdFocus();
+      this.#schedule();
+    };
+    // Leave on a click outside the help box: a click on a tab then selects
+    // it as usual, a click on the page gives it the keys. Leave when focus
+    // goes to a text field. Switching tabs focuses the new page, so focus on
+    // a page is taken back instead.
+    const onMouseDown = event => {
+      if (!this.#hud?.contains(event.originalTarget)) this.leave({ focusPage: false });
+    };
+    const onFocus = event => {
+      const t = event.originalTarget;
+      if (t?.localName === "browser") {
+        win.setTimeout(() => this.#active && this.#holdFocus(), 0);
+      } else if (t?.localName === "input" || t?.localName === "textarea" || t?.isContentEditable || t?.closest?.("#urlbar")) {
+        this.leave({ focusPage: false });
+      }
+    };
+    const onDeactivate = () => this.leave({ focusPage: false });
+    this.#listeners = [
+      [box, "TabOpen", later], [box, "TabClose", later], [box, "TabMove", later],
+      [box, "TabGroupMoved", later], [box, "TabSelect", onSelect], [box, "TabPinned", later], [box, "TabUnpinned", later],
+      [win, "mousedown", onMouseDown, true], [win, "focusin", onFocus, true], [win, "deactivate", onDeactivate],
+    ];
+    for (const [target, type, fn, capture] of this.#listeners) target.addEventListener(type, fn, !!capture);
+    this.#observer = new win.MutationObserver(later);
+    this.#observer.observe(box, { subtree: true, attributes: true, attributeFilter: ROW_ATTRS });
+    this.#workspaceListener = later;
+    try {
+      win.gZenWorkspaces?.addChangeListeners?.(later);
+    } catch {}
+  }
+
+  #workspaceListener = null;
+
+  #unlisten() {
+    for (const [target, type, fn, capture] of this.#listeners ?? []) target.removeEventListener(type, fn, !!capture);
+    this.#listeners = null;
+    this.#observer?.disconnect();
+    this.#observer = null;
+    try {
+      if (this.#workspaceListener) this.#win.gZenWorkspaces?.removeChangeListeners?.(this.#workspaceListener);
+    } catch {}
+    this.#workspaceListener = null;
+  }
+
+  // One update per frame, however many tabs changed.
+  #schedule() {
+    if (!this.#active) return;
+    this.#win.cancelAnimationFrame(this.#frame);
+    this.#frame = this.#win.requestAnimationFrame(() => this.#refresh());
+  }
+
+  #refresh() {
+    if (!this.#active) return;
+    this.#rows = this.#computeRows();
+    if (!this.#rows.length) {
+      this.leave({ focusPage: true });
+      return;
+    }
+    if (!this.#rows.includes(this.#at)) {
+      this.#at = this.#rows[Math.min(this.#index, this.#rows.length - 1)];
+    }
+    for (const el of this.#selected) if (!live(el)) this.#selected.delete(el);
+    this.#yanked = this.#yanked.filter(live);
+    this.#render();
+  }
+
+  // Section: rows
+
+  // Tabs and folders of the workspace on screen, in sidebar order:
+  // essentials, pinned tabs and folders, then the other tabs. Tabs inside a
+  // collapsed folder are left out, except the one Zen keeps showing.
+  #computeRows() {
+    const win = this.#win;
+    const active = win.gZenWorkspaces?.activeWorkspace;
+    const tabs = Ops.visibleTabs(win).filter(shown);
+    const folders = [...win.gBrowser.tabContainer.querySelectorAll("zen-folder")].filter(f => {
+      const ws = f.getAttribute("zen-workspace-id");
+      return live(f) && (!active || !ws || ws === active) && shown(f);
+    });
+    const rows = [...tabs, ...folders];
+    rows.sort((a, b) => (a.compareDocumentPosition(b) & 4 /* FOLLOWING */ ? -1 : 1));
+    return rows;
+  }
+
+  // The row for a tab: the tab, or the collapsed folder it is in.
+  #rowFor(tab) {
+    if (!tab) return null;
+    if (this.#rows.includes(tab)) return tab;
+    for (let f = folderOf(tab); f; f = folderOf(f)) if (this.#rows.includes(f)) return f;
+    return null;
+  }
+
+  #firstLoose() {
+    return this.#rows.find(r => isTab(r) && !r.pinned && !r.hasAttribute("zen-essential")) ?? this.#rows[0] ?? null;
+  }
+
+  #hiIndex() {
+    const i = this.#rows.indexOf(this.#at);
+    return i < 0 ? 0 : i;
+  }
+
+  #go(index) {
+    if (!this.#rows.length) return;
+    this.#at = this.#rows[Math.max(0, Math.min(this.#rows.length - 1, index))];
+  }
+
+  // The rows a key acts on: the selected ones, else `count` rows from the
+  // highlight down.
+  #targets(count = 1) {
+    if (this.#selected.size) return this.#rows.filter(r => this.#selected.has(r));
+    const i = this.#hiIndex();
+    return this.#rows.slice(i, i + count);
+  }
+
+  // Section: drawing
+
+  #render() {
+    const hi = this.#hiIndex();
+    this.#index = hi;
+    const keep = new Set();
+    const numbered = new Set();
+    this.#rows.forEach((row, i) => {
+      keep.add(row);
+      this.#touched.add(row);
+      this.#flag(row, HL, i === hi);
+      this.#flag(row, SEL, this.#selected.has(row));
+      this.#flag(row, YANK, this.#yanked.includes(row));
+      const box = numberBox(row);
+      if (box) {
+        const text = i === hi ? String(i + 1) : String(Math.abs(i - hi));
+        if (box.getAttribute(REL) !== text) box.setAttribute(REL, text);
+        numbered.add(box);
+      }
+    });
+    // Rows that left the list (a folder collapsed, a tab moved away).
+    for (const el of this.#touched) {
+      if (keep.has(el)) continue;
+      el.removeAttribute(HL);
+      el.removeAttribute(SEL);
+      el.removeAttribute(YANK);
+      this.#touched.delete(el);
+    }
+    for (const box of this.#numbered) if (!numbered.has(box)) box.removeAttribute(REL);
+    this.#numbered = numbered;
+    this.#scrollTo(this.#at);
+    this.#drawHud();
+  }
+
+  // Only writes when the value changes: every write restyles the tab.
+  #flag(el, name, on) {
+    if (el.hasAttribute(name) !== on) el.toggleAttribute(name, on);
+  }
+
+  #scrollTo(el) {
+    if (!el) return;
+    const scroller = el.closest("arrowscrollbox");
+    try {
+      if (scroller?.ensureElementIsVisible) scroller.ensureElementIsVisible(el, true);
+      else el.scrollIntoView({ block: "nearest" });
+    } catch {}
+  }
+
+  #drawHud() {
+    if (!this.#hud) {
+      this.#hud = this.#doc.createElementNS(HTML, "div");
+      this.#hud.id = "zl-browse";
+      this.#doc.documentElement.appendChild(this.#hud);
+    }
+    const hud = this.#hud;
+    hud.className = `zl-${this.#host.theme()}`;
+    const row = this.#at;
+    const parts = [`Browse ${this.#hiIndex() + 1}/${this.#rows.length}`];
+    if (isFolder(row)) parts.push(`folder, ${Ops.folderTabs(row).length} tabs`);
+    if (this.#selected.size) parts.push(`${this.#selected.size} selected`);
+    if (this.#yanked.length) parts.push(`${this.#yanked.length} to move, p puts them here`);
+    if (this.#count) parts.push(this.#count);
+    if (this.#pending) parts.push({ g: "g…", z: "z…", m: "mark: type a letter", "'": "go to mark: type a letter" }[this.#pending]);
+    const hints = this.#help
+      ? ["j k move, 4j moves 4", "gg G first and last", "↵ open", "l open folder or show tab", "h close folder or go to it",
+        "H L workspace", "v select, J K select while moving", "x close", "y p P move tabs", "a actions",
+        "u undo", "m ' marks", "zM zR close or open all folders", "/ search tabs", "Esc back"]
+      : ["j k move", "↵ open", "v select", "x close", "y p move", "a actions", "? keys", "Esc back"];
+    hud.textContent = "";
+    const head = this.#doc.createElementNS(HTML, "div");
+    head.className = "zl-browse-head";
+    head.textContent = parts.join(" · ");
+    const keys = this.#doc.createElementNS(HTML, "div");
+    keys.className = "zl-browse-keys";
+    keys.textContent = hints.join(" · ");
+    hud.append(head, keys);
+    // Under the sidebar's tab list, on the page side of the sidebar.
+    const sidebar = this.#doc.getElementById("navigator-toolbox");
+    const rect = sidebar?.getBoundingClientRect();
+    const width = Math.max(220, Math.min(320, rect?.width || 260));
+    hud.style.width = `${width}px`;
+    hud.style.left = `${rect && rect.width ? Math.max(8, rect.left + 8) : 8}px`;
+    hud.hidden = false;
+  }
+
+  // Section: keys
+
+  // Takes every key while browsing, so nothing reaches the page.
+  handleKey(event) {
+    const name = Keys.keyName(event);
+    if (!name) return true;
+    if (event.repeat && !["j", "k", "<Down>", "<Up>", "J", "K"].includes(name)) return true;
+    const pending = this.#pending;
+    this.#pending = null;
+    if (pending === "m" || pending === "'") {
+      if ([...name].length === 1 && Move.isMarkKey(name)) this.#mark(pending, name);
+      this.#drawHud();
+      return true;
+    }
+    if (pending === "g") {
+      if (name === "g") this.#move(-Infinity);
+      this.#count = "";
+      this.#render();
+      return true;
+    }
+    if (pending === "z") {
+      this.#count = "";
+      if (name === "M" || name === "R") this.#allFolders(name === "M");
+      else if (name === "a" || name === "c" || name === "o") this.#fold(name);
+      this.#render();
+      return true;
+    }
+    if (/^[0-9]$/.test(name) && (this.#count || name !== "0")) {
+      this.#count = (this.#count + name).slice(0, 4);
+      this.#drawHud();
+      return true;
+    }
+    const count = Number(this.#count) || 1;
+    const counted = !!this.#count;
+    this.#count = "";
+    const side = Services.prefs.getBoolPref("zen.tabs.vertical.right-side", false);
+    switch (name) {
+      case "j": case "<Down>": this.#move(count); break;
+      case "k": case "<Up>": this.#move(-count); break;
+      case "J": this.#extend(count); break;
+      case "K": this.#extend(-count); break;
+      case "G": counted ? this.#go(count - 1) : this.#move(Infinity); break;
+      case "g": case "z": case "m": case "'": this.#pending = name; break;
+      case "<Enter>": case "o": this.#open(); return true;
+      case "l": case "<Right>": this.#right(); break;
+      case "h": case "<Left>": this.#left(); break;
+      case "H": this.#workspace(-1); return true;
+      case "L": this.#workspace(1); return true;
+      case "v": this.#toggleSelect(); break;
+      case "x": this.#close(count); return true;
+      case "y": this.#yank(); break;
+      case "p": this.#paste("after"); return true;
+      case "P": this.#paste("before"); return true;
+      case "a": this.#actions(); return true;
+      case "u": this.#host.run("mantra.undo"); break;
+      case "/": this.leave({ focusPage: false }); this.#host.run("find.tabs"); return true;
+      case "?": this.#help = !this.#help; break;
+      case "<Esc>": this.#escape(); return true;
+      // Ctrl and the key that points away from the sidebar: back to the page.
+      case "<C-l>": if (!side) this.leave({ focusPage: true }); return true;
+      case "<C-h>": if (side) this.leave({ focusPage: true }); return true;
+      default: return true;
+    }
+    if (this.#active) this.#render();
+    return true;
+  }
+
+  // Esc clears a count, selection or tabs to move first. Then it leaves
+  // and goes back to the tab you started on.
+  #escape() {
+    if (this.#selected.size || this.#yanked.length) {
+      this.#selected.clear();
+      this.#yanked = [];
+      this.#render();
+      return;
+    }
+    this.leave({ restore: true, focusPage: true });
+  }
+
+  #move(step) {
+    if (!Number.isFinite(step)) this.#go(step < 0 ? 0 : this.#rows.length - 1);
+    else this.#go(this.#hiIndex() + step);
+  }
+
+  // Shift+j/k: select rows while moving. Going back over a selected row
+  // unselects the row you left.
+  #extend(step) {
+    const dir = Math.sign(step);
+    for (let n = 0; n < Math.abs(step); n++) {
+      const from = this.#hiIndex();
+      const to = from + dir;
+      if (to < 0 || to >= this.#rows.length) break;
+      const next = this.#rows[to];
+      if (this.#selected.has(next) && this.#selected.has(this.#at)) this.#selected.delete(this.#at);
+      else {
+        this.#selected.add(this.#at);
+        this.#selected.add(next);
+      }
+      this.#at = next;
+    }
+  }
+
+  #toggleSelect() {
+    if (!this.#at) return;
+    if (this.#selected.has(this.#at)) this.#selected.delete(this.#at);
+    else this.#selected.add(this.#at);
+  }
+
+  // Enter: open the tab and give the keys to the page. On a folder, open
+  // or close it.
+  #open() {
+    const row = this.#at;
+    if (isFolder(row)) {
+      row.collapsed = !row.collapsed;
+      this.#schedule();
+      return;
+    }
+    if (!isTab(row)) return;
+    this.leave({ focusPage: false });
+    Sources.switchToTab(this.#win, row).then(() => this.#win.gBrowser.selectedBrowser.focus());
+  }
+
+  // l: open a closed folder, step into an open one, or show the tab and
+  // keep browsing.
+  #right() {
+    const row = this.#at;
+    if (isFolder(row)) {
+      if (row.collapsed) {
+        row.collapsed = false;
+        this.#schedule();
+      } else {
+        const i = this.#hiIndex();
+        if (folderOf(this.#rows[i + 1]) === row) this.#go(i + 1);
+      }
+      return;
+    }
+    if (isTab(row) && row !== this.#win.gBrowser.selectedTab) {
+      this.#win.gBrowser.selectedTab = row;
+      this.#holdFocus();
+    }
+  }
+
+  // h: close an open folder, or go to the folder this row is in.
+  #left() {
+    const row = this.#at;
+    if (isFolder(row) && !row.collapsed) {
+      row.collapsed = true;
+      this.#schedule();
+      return;
+    }
+    const parent = folderOf(row);
+    if (parent && this.#rows.includes(parent)) this.#at = parent;
+  }
+
+  #fold(key) {
+    const folder = isFolder(this.#at) ? this.#at : folderOf(this.#at);
+    if (!folder) return;
+    folder.collapsed = key === "a" ? !folder.collapsed : key === "c";
+    if (folder.collapsed && this.#at !== folder) this.#at = folder;
+    this.#schedule();
+  }
+
+  #allFolders(collapse) {
+    for (const f of Ops.folders(this.#win)) f.collapsed = collapse;
+    if (collapse) {
+      let top = this.#at;
+      for (let f = folderOf(top); f; f = folderOf(f)) top = f;
+      this.#at = top;
+    }
+    this.#schedule();
+  }
+
+  async #workspace(step) {
+    const win = this.#win;
+    const zw = win.gZenWorkspaces;
+    const list = Ops.workspaceList(win);
+    if (!zw || list.length < 2) return;
+    const i = list.findIndex(w => w.uuid === zw.activeWorkspace);
+    const next = list[(i + step + list.length) % list.length];
+    await zw.changeWorkspaceWithID(next.uuid);
+    if (!this.#active) return;
+    this.#holdFocus();
+    this.#rows = this.#computeRows();
+    this.#at = this.#rowFor(Ops.currentTab(win)) ?? this.#firstLoose();
+    // Selected rows were in the other workspace; tabs to move stay.
+    this.#selected.clear();
+    if (!this.#rows.length) {
+      this.#drawHud();
+      return;
+    }
+    this.#render();
+  }
+
+  // x: close the selected tabs, or `count` tabs from the highlight down.
+  // Folders are skipped. u (or the undo chord) brings them back.
+  #close(count) {
+    const win = this.#win;
+    const rows = this.#targets(count);
+    const tabs = rows.filter(isTab);
+    if (!tabs.length) {
+      this.#host.toast(isFolder(this.#at) ? "x closes tabs. Delete a folder from its actions (a)." : "Nothing to close");
+      return;
+    }
+    const undo = Undo.beforeClose(win, tabs);
+    const closed = Ops.closeTabs(win, tabs);
+    if (closed) Undo.record(win, `Close ${closed} tab${closed === 1 ? "" : "s"}`, undo);
+    this.#selected.clear();
+    this.#index = Math.min(this.#hiIndex(), Math.max(0, this.#rows.length - 1 - closed));
+    if (closed > 1) {
+      const keys = this.#host.keysFor("mantra.undo");
+      this.#host.toast(`Closed ${closed} tabs. u${keys ? ` or ${keys}` : ""} undoes.`);
+    }
+    this.#schedule();
+  }
+
+  // y: remember the selected tabs (or the highlighted one) to move. p puts
+  // them after the highlight, P before it, in this or another workspace.
+  #yank() {
+    const tabs = this.#targets(1).filter(t => isTab(t) && !t.hasAttribute("zen-essential"));
+    if (!tabs.length) {
+      this.#host.toast("y moves tabs. Folders and essentials stay where they are.");
+      return;
+    }
+    this.#yanked = tabs;
+    this.#selected.clear();
+  }
+
+  async #paste(where) {
+    const win = this.#win;
+    const { gBrowser } = win;
+    const anchor = this.#at;
+    const tabs = this.#yanked.filter(t => live(t) && t !== anchor);
+    if (!tabs.length || !anchor) return;
+    if (anchor.hasAttribute?.("zen-essential")) {
+      this.#host.toast("Tabs can't go among the essentials");
+      return;
+    }
+    const undo = Undo.beforeChange(win, tabs);
+    const ws = win.gZenWorkspaces?.activeWorkspace;
+    const away = tabs.filter(t => ws && t.getAttribute("zen-workspace-id") !== ws);
+    if (away.length) await Ops.moveTabsToWorkspace(win, away, ws);
+    const folder = isFolder(anchor) ? anchor : folderOf(anchor);
+    if (folder) {
+      Ops.addToFolder(win, tabs, folder);
+    } else {
+      for (const tab of tabs) {
+        if (folderOf(tab)) gBrowser.ungroupTab?.(tab);
+        if (anchor.pinned && !tab.pinned) gBrowser.pinTab(tab);
+        else if (!anchor.pinned && tab.pinned) gBrowser.unpinTab(tab);
+      }
+    }
+    // Keep their order: each one goes after the one before it.
+    if (isTab(anchor)) {
+      let prev = anchor;
+      if (where === "before") gBrowser.moveTabBefore(tabs[0], anchor);
+      else gBrowser.moveTabAfter(tabs[0], anchor);
+      prev = tabs[0];
+      for (const tab of tabs.slice(1)) {
+        gBrowser.moveTabAfter(tab, prev);
+        prev = tab;
+      }
+    }
+    Undo.record(win, `Move ${tabs.length} tab${tabs.length === 1 ? "" : "s"}`, () => undo());
+    this.#yanked = [];
+    this.#at = tabs[0];
+    this.#holdFocus();
+    this.#schedule();
+  }
+
+  // a (or the palette key): the palette's actions for the selected tabs,
+  // or the highlighted one.
+  #actions() {
+    const tabs = this.#targets(1).filter(isTab);
+    if (!tabs.length) {
+      this.#host.toast("a acts on tabs. On a folder, ↵ opens it and h closes it.");
+      return;
+    }
+    this.leave({ focusPage: false });
+    this.#host.openActions(tabs);
+  }
+
+  // Public, for the palette key while browsing.
+  actions() {
+    this.#actions();
+  }
+
+  #mark(kind, key) {
+    if (kind === "m") {
+      if (!isTab(this.#at)) {
+        this.#host.toast("Marks are for tabs");
+        return;
+      }
+      Move.setMark(key, this.#at);
+      this.#host.toast(`Marked ${key}`);
+      return;
+    }
+    const slot = Move.marks()[key];
+    const tab = slot ? Move.findTab(this.#win, slot) : null;
+    const row = this.#rowFor(tab);
+    if (row) {
+      this.#at = row;
+      this.#render();
+    } else {
+      this.#host.toast(tab ? `Mark ${key} is in another workspace. ' ${key} outside browse mode goes there.` : `No mark ${key}`);
+    }
+  }
+}

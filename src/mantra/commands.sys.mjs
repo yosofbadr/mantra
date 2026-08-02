@@ -22,6 +22,7 @@ export const GROUPS = Object.freeze({
   g: "Go to",
   h: "Harpoon",
   m: "Quickmarks",
+  p: "Page",
   q: "Sessions",
   s: "Search with",
   t: "Tidy",
@@ -38,7 +39,7 @@ export const DEFAULT_KEYS = Object.freeze({
   "`": "tab.last",
   ":": "find.commands",
   ".": "repeat",
-  e: "ui.sidebar",
+  e: "sidebar.browse",
   U: "mantra.undo",
   o: "jump.back",
   i: "jump.forward",
@@ -160,6 +161,7 @@ export const DEFAULT_KEYS = Object.freeze({
   "z M": "folder.collapseAll",
   "z R": "folder.expandAll",
 
+  "u b": "ui.sidebar",
   "u s": "ui.sidebarSide",
   "u c": "ui.compact",
   "u e": "ui.sidebarExpand",
@@ -188,6 +190,24 @@ export const DEFAULT_KEYS = Object.freeze({
   "y y": "copy.url",
   "y m": "copy.markdown",
   "y t": "copy.title",
+  "y h": "copy.host",
+  "y a": "hint.copyLink",
+
+  "p f": "hint.open",
+  "p F": "hint.openTab",
+  "p b": "hint.openBackground",
+  "p i": "hint.input",
+  "p v": "visual.start",
+  "p /": "page.find",
+  "p ]": "page.next",
+  "p [": "page.prev",
+  "p u": "page.up",
+  "p U": "page.root",
+  "p r": "page.reload",
+  "p p": "page.passThrough",
+  "p -": "media.slower",
+  "p =": "media.faster",
+  "p 0": "media.normalSpeed",
 });
 
 function doCommand(win, id) {
@@ -195,6 +215,58 @@ function doCommand(win, id) {
   if (!command) return false;
   command.doCommand();
   return true;
+}
+
+// Firefox's find bar. gLazyFindCommand creates the bar on first use.
+function findCommand(win, method, ...args) {
+  if (typeof win.gLazyFindCommand === "function") {
+    win.gLazyFindCommand(method, ...args);
+    return;
+  }
+  const bar = win.gFindBar ?? win.gBrowser.getCachedFindBar?.();
+  if (bar && typeof bar[method] === "function") bar[method](...args);
+  else doCommand(win, "cmd_find");
+}
+
+// Vim's *: search for the selected text and go to its next match. Firefox's
+// own "use selection for find" only sets the search text.
+async function findSelection(win) {
+  const finder = win.gBrowser.selectedBrowser?.finder;
+  const bar = await win.gBrowser.getFindBar?.();
+  if (!finder?.setSearchStringToSelection || !bar?._findField) {
+    findCommand(win, "onFindSelectionCommand");
+    return;
+  }
+  const { selectedText } = (await finder.setSearchStringToSelection()) ?? {};
+  if (!selectedText) return;
+  bar._findField.value = selectedText;
+  await findAgain(win, false);
+}
+
+// n and N. Firefox's first find after a new search, or after the find bar
+// closes, can land on the match that is already selected. Then find once more.
+async function findAgain(win, previous) {
+  const bar = await win.gBrowser.getFindBar?.();
+  const finder = win.gBrowser.selectedBrowser?.finder;
+  if (!bar?.onFindAgainCommand || !finder?.addResultListener) {
+    findCommand(win, "onFindAgainCommand", previous);
+    return;
+  }
+  const tab = win.gBrowser.selectedTab;
+  await Page.request(tab, { op: "markSelection" });
+  await new Promise(resolve => {
+    const done = () => {
+      finder.removeResultListener(listener);
+      win.clearTimeout(timer);
+      resolve();
+    };
+    const listener = { onFindResult: done, onMatchesCountResult() {}, onHighlightFinished() {}, onCurrentSelection() {} };
+    const timer = win.setTimeout(done, 1000);
+    finder.addResultListener(listener);
+    bar.onFindAgainCommand(previous);
+  });
+  const answer = await Page.request(tab, { op: "selectionMoved" });
+  if (answer && !answer.moved) bar.onFindAgainCommand(previous);
 }
 
 function copy(win, text) {
@@ -230,6 +302,8 @@ export function buildCommands(win, helpers) {
   // when it may ask something in the palette.
   const C = (id, label, group, run, extra = {}) => ({ id, label, group, run, ...extra });
   const D = (id, label, group, zen, extra = {}) => C(id, label, group, () => doCommand(win, zen), { zen, ...extra });
+  // A command the page runs (pagekeys.sys.mjs). A count repeats it.
+  const P = (id, label, group, extra = {}) => C(id, label, group, count => helpers.pageAction(id, count), extra);
   const has = id => () => !!win.document.getElementById(id);
 
   const workspacesOn = () => Ops.workspaceList(win).length > 0;
@@ -1228,6 +1302,7 @@ export function buildCommands(win, helpers) {
 
     // View
     C("ui.sidebar", "Show or hide sidebar", "View", () => helpers.toggleSidebar(), { zen: "cmd_toggleCompactModeIgnoreHover" }),
+    C("sidebar.browse", "Browse tabs in the sidebar", "View", () => helpers.browseSidebar()),
     D("ui.sidebarExpand", "Expand or collapse sidebar", "View", "cmd_zenToggleSidebar"),
     D("ui.sidebarSide", "Move sidebar to the other side", "View", "cmd_zenToggleTabsOnRight"),
     D("ui.compact", "Compact mode on or off", "View", "cmd_zenCompactModeToggle"),
@@ -1241,6 +1316,44 @@ export function buildCommands(win, helpers) {
     D("copy.url", "Copy URL", "Copy", "cmd_zenCopyCurrentURL"),
     D("copy.markdown", "Copy as Markdown link", "Copy", "cmd_zenCopyCurrentURLMarkdown"),
     C("copy.title", "Copy page title", "Copy", () => copy(win, gBrowser.selectedBrowser.contentTitle || tab().label)),
+    C("copy.host", "Copy site name", "Copy", () => {
+      const host = (() => {
+        try {
+          return gBrowser.currentURI.host;
+        } catch {
+          return "";
+        }
+      })();
+      if (host) copy(win, host);
+      else toast("This page has no site name");
+    }),
+
+    // Page keys. These run inside the page (pagekeys.sys.mjs).
+    P("hint.open", "Click a link or button (hints)", "Page"),
+    P("hint.openTab", "Open a link in a new tab (hints)", "Page"),
+    P("hint.openBackground", "Open a link in a background tab (hints)", "Page"),
+    P("hint.copyLink", "Copy a link address (hints)", "Copy"),
+    P("hint.input", "Go to a text field (hints)", "Page"),
+    P("page.focusInput", "Go to the first text field", "Page"),
+    P("visual.start", "Select text with keys (visual mode)", "Page"),
+    P("visual.line", "Select lines with keys (visual line mode)", "Page"),
+    P("page.next", "Next page (link with next, ›, »)", "Page"),
+    P("page.prev", "Previous page (link with previous, ‹, «)", "Page"),
+    P("page.up", "Go up one level in the address", "Page"),
+    P("page.root", "Go to the site's home page", "Page"),
+    P("page.passThrough", "Let the page have every key until Esc", "Page"),
+    P("page.passOne", "Let the page have the next key", "Page", { hidden: true }),
+    P("media.slower", "Video slower", "Media"),
+    P("media.faster", "Video faster", "Media"),
+    P("media.normalSpeed", "Video normal speed", "Media"),
+    P("media.preferredSpeed", "Video at 2× speed", "Media"),
+    ...["down", "up", "left", "right", "halfDown", "halfUp", "top", "bottom"].map(dir =>
+      P(`scroll.${dir}`, `Scroll ${dir.replace("half", "half a page ").toLowerCase()}`, "Page", { hidden: true })),
+    D("page.reload", "Reload page", "Page", "Browser:Reload"),
+    C("page.find", "Find in page", "Page", () => findCommand(win, "onFindCommand")),
+    C("page.findNext", "Find next", "Page", () => findAgain(win, false), { hidden: true }),
+    C("page.findPrevious", "Find previous", "Page", () => findAgain(win, true), { hidden: true }),
+    C("page.findSelection", "Find the selected text", "Page", () => findSelection(win)),
   ];
 
   for (let n = 1; n <= Move.HARPOON_SLOTS; n++) {

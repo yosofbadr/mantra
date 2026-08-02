@@ -4,7 +4,7 @@ Keyboard control for [Zen browser](https://zen-browser.app). Mantra adds a comma
 
 - **Palette** (`⌘K`). One search over open tabs in every workspace, commands, Zen's own actions, workspaces, bookmarks, history, closed tabs, downloads, extensions and `about:` pages. If nothing matches, Enter opens the text as an address or a web search.
 - **Chords** (`⌘.`, then letters). They work from anywhere, even while you type in a page. If you pause, a menu lists the next keys.
-- **Vim layer** (optional). Hold `Space` as the leader when you're not typing. A tap still reaches the page, so video play/pause keeps working. Normal-mode keys such as `H`, `L`, `x` and `m a` work outside text fields.
+- **Vim layer** (optional). Hold `Space` as the leader when you're not typing. A tap still reaches the page, so video play/pause keeps working. Normal-mode keys such as `H`, `L`, `x` and `m a` work outside text fields, and so do page keys: `j` `k` scrolling with counts, `f` link hints, `v` visual mode, `/` find and `]]` next page.
 - **Movement.** Harpoon (4 tabs per workspace, one key each), tab marks, a jump list across workspaces, and parent, child and sibling tabs by opener.
 
 Two themes: `clean` (default) and `terminal`. Both have the same features and keys.
@@ -69,15 +69,16 @@ Bulk tab changes can be undone: close, move to workspace, folder changes, pin, m
 | `Tab` workspaces | `]` `[` next and previous, `1`–`9` by number, `n` new, `s` switch, `r` rename, `d` delete, … |
 | `w` split view | `v` vertical, `s` horizontal, `g` grid, `w` with a tab, `r` rotate, `f` flip, `=` even sizes, `d` off, … |
 | `z` folders | `n` new, `a` add, `x` take out, `r` rename, `u` unpack, `d` delete, `w` to workspace, … |
-| `u` interface | `c` compact, `s` sidebar side, `f` full screen, `T` Mantra theme, `v` vim layer, `o` open config, `r` reload config, … |
-| `y` copy | `y` URL, `m` Markdown link, `t` title |
+| `u` interface | `c` compact, `b` show or hide the sidebar, `s` sidebar side, `f` full screen, `T` Mantra theme, `v` vim layer, `o` open config, `r` reload config, … |
+| `y` copy | `y` URL, `m` Markdown link, `t` title, `h` site name, `a` a link on screen (hints) |
+| `p` page | `f` click (hints), `F` new tab, `b` background tab, `i` text field, `v` visual mode, `/` find, `]` `[` next and previous page, `u` up one level, `U` site home, `r` reload, `p` pass keys to the page, `-` `=` `0` video speed |
 | `g` go to | `p` parent tab, `c` child tabs, `s` sibling tabs, `d` other tabs with this page, `j` jump list, `m` marks, `M` mark this tab, `0` first tab, `$` last tab |
 | `h` Harpoon | `a` add tab, `h` list, `d` remove tab, `c` clear |
 | `t` tidy | `t` overview, `d` close duplicates, `o` old tabs, `u` unload old tabs, `s` tabs by site, `m` tabs by memory, `x` stash tab, `X` stash workspace, `l` stashed lists |
 | `q` sessions | `s` save workspace, `l` sessions, `S` snapshots, `n` take a snapshot now |
 | `c` chains and rules | `r` record a chain (again to stop and save), `c` chains, `w` rule: this site opens in a workspace, `o` rule: this site opens in a container, `u` URL rules |
 | `m` quickmarks | `m` quickmarks, `+` save this tab as a quickmark, `*` save this workspace as a project, then `m` and the quickmark's key opens it |
-| single keys | `Space` tabs, `:` commands, `` ` `` last tab, `.` repeat last command, `U` undo, `o` `i` back and forward in the jump list, `1`–`4` Harpoon slots |
+| single keys | `e` browse the sidebar, `Space` tabs, `:` commands, `` ` `` last tab, `.` repeat last command, `U` undo, `o` `i` back and forward in the jump list, `1`–`4` Harpoon slots |
 
 Sort (`b s`) and group by site (`b g`) show the new order or the folders first. Enter applies the change.
 
@@ -98,11 +99,61 @@ With `"vim": true`, these work when you're not typing in a field:
 | `:` | Commands |
 | `.` | Repeat last command |
 | `?` | List every key |
+| `Ctrl-h` (`Ctrl-l` with the sidebar on the right) | Browse the sidebar |
 | `Esc` | In a text field: leave the field |
+| `j` `k` `h` `l` | Scroll down, up, left, right |
+| `d` `u`, `Ctrl-d` `Ctrl-u` | Half a page down and up |
+| `gg` `G` | Top and bottom of the page |
+| `f` `F` `gf` | Link hints: click, open in a new tab, open in a background tab |
+| `i` `gi` | Hints on text fields, the first text field |
+| `yy` `yl` `yh` `ym` `ya` | Copy URL, title, site name, Markdown link, a link on screen (hints) |
+| `/` `n` `N` `*` | Find, next and previous match, find the selected text |
+| `v` `V` | Visual mode, visual line mode |
+| `[[` `]]` | Previous and next page (`rel` links, then links named Next, Older, ›, …) |
+| `gu` `gU` | Up one level in the address, the site's home page |
+| `r` | Reload |
+| `zi` `zo` `zr` | Zoom in, out, reset |
+| `p`, `Alt-i` | Pass every key to the page until `Esc`, pass one key |
+| `-` `=` `_` `+` | Video speed: slower, faster, normal, 2× |
+
+A number before a key repeats it: `5j` scrolls five steps, `3L` moves three tabs on. Holding a scroll key keeps scrolling. If you pause after a key that starts others, such as `g`, a menu lists the next keys.
 
 Change them with `vimKeys` in the config.
 
+## Page keys
+
+These need the vim layer for single keys. The same actions are under `⌘. p` and `⌘. y` without it.
+
+- **Hints.** `f` puts a letter label on every link, button and field on screen, in reading order. Type the label to click it. `F` and `gf` open links in a new or background tab, `ya` copies a link, `i` labels text fields only and focuses the field at once when there is only one. `Esc` cancels and `Backspace` takes back a letter. Labels are drawn in a layer the page's scripts can't see or change, and clicks are real mouse events, so the page's own handlers run.
+- **Visual mode.** `v` selects from the selection, or from the first text on screen. Move with `h` `j` `k` `l`, `w` `b`, `0` `$`, `gg` `G`, swap ends with `o`, switch to line mode with `V`, and copy with `y`. A badge in the corner shows the mode.
+- **Pass-through.** `p` hands every key to the page until `Esc`, for sites with their own shortcuts. `Alt-i` hands over one key. `⌘.` and `⌘K` still work.
+- **Video speed.** `-` and `=` change the speed of the page's main video or audio in steps of 0.25 (0.25× to 4×). A toast shows the new speed.
+
 The chord menu lists every key, and the palette shows each command's chord.
+
+## Sidebar browse mode
+
+`⌘. e` moves the keys to the sidebar. A highlight starts on the current tab, and each row shows how far it is from the highlight, so `3j` is easy to read off. The highlighted row shows its position instead. Moving the highlight doesn't switch tabs. A box at the bottom shows where you are, what is selected and the main keys.
+
+| Key | Action |
+|---|---|
+| `j` `k`, `↓` `↑` | Move, with a count: `5j` |
+| `gg` `G`, `12G` | First row, last row, row 12 |
+| `Enter`, `o` | Go to the tab and leave. On a folder: open or close it. |
+| `l` `→` | Show the tab and stay. On a folder: open it, or step into it. |
+| `h` `←` | Close the folder, or go to the folder this tab is in |
+| `H` `L` | Previous and next workspace |
+| `v`, `J` `K` | Select the row, select while moving |
+| `x`, `3x` | Close the selected tabs, or 3 tabs from the highlight. `u` undoes it. |
+| `y` then `p` `P` | Move tabs after or before the highlight, from any workspace. On a folder or a tab in one, they go into the folder. |
+| `a` | Palette actions for the selected tabs |
+| `m` + key, `'` + key | Set a mark, go to it |
+| `zM` `zR`, `za` `zo` `zc` | Close or open every folder, or this one |
+| `/` | Search tabs in the palette |
+| `?` | Show every key in the box |
+| `Esc` | Clear the selection, then leave and go back to the tab you started on |
+
+`⌘.` leaves and starts a chord, `⌘K` opens the actions, `Ctrl-l` (`Ctrl-h` with the sidebar on the right) leaves and gives the keys to the page. A click anywhere also leaves. In compact mode the sidebar shows while you browse.
 
 ## Tidy and sessions
 
@@ -185,7 +236,8 @@ Built and tested in a separate test profile only. Nothing is installed in a dail
 | Tidy and sessions: stash, old tabs, sites, memory, sessions, snapshots, sort preview, duplicate notice | done |
 | Page lists and media: links, outline, text in open tabs, media list | done |
 | Automation: chains, chain recording, quickmarks and projects, URL rules | done |
-| Sidebar browse mode, page features | planned |
+| Sidebar browse mode | done |
+| Page keys: scrolling, hints, visual mode, find, next page, pass-through, video speed | done |
 
 ## No network code
 
@@ -208,7 +260,9 @@ src/mantra/
   tidy.sys.mjs          stash, cleanup lists, sessions, snapshots
   page.sys.mjs          asks pages for links, headings, text and media
   pagedata.sys.mjs      reads those inside the page (loaded by the child actor)
+  pagekeys.sys.mjs      page keys inside the page: scrolling, hints, visual mode
   automation.sys.mjs    chains, chain recording, quickmarks, URL rules
+  sidebar.sys.mjs       sidebar browse mode
   actors/               page-side keys and page lists (child), trust check (parent)
   palette/              palette UI, data sources, filters, query syntax,
                         fuzzy match, usage counts, CSS
@@ -223,4 +277,4 @@ Mantra loads as a Sine-style mod: `chrome://sine/content/mantra/`.
 1. `tools/restart.sh` copies `src/mantra` into the test profile (`mantra-test`) and starts Zen in the background with Marionette on `localhost:2828`. Your normal Zen keeps running.
 2. Tests use `tools/harness.py`, for example `python3 tools/tests/palette_extras.py`. Screenshots go to `tools/shots/`. Tests never bring the window to the front, and any test that copies puts your clipboard back afterwards.
 
-Turn off other keyboard extensions in the test profile before you run key tests.
+Turn off any other keyboard extension in the test profile before you run key tests. The test profile's loader (`chrome/JS/sine.sys.mjs`, not in this repo) loads only Mantra.

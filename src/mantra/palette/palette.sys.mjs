@@ -123,6 +123,16 @@ class Palette {
     else this.open(null, view);
   }
 
+  // Opens the actions for these tabs, as if you had marked them in the
+  // list (sidebar browse mode uses this).
+  actionsFor(tabs) {
+    this.open(null);
+    const marked = this.#view().marked;
+    for (const tab of tabs) marked.set(`tab:${this.#tabId(tab)}`, tab);
+    this.#renderMarks();
+    this.#openActions();
+  }
+
   // Draw the current list again, after an action changed what it shows.
   refresh() {
     if (this.isOpen) this.#render();

@@ -5,8 +5,8 @@
 
 // Chords for everyone: the leader (default Cmd+.) then letters. Pause and a
 // menu shows the next keys. With the vim layer on, Space is a second leader
-// when you're not typing, Ctrl-h/l move focus between sidebar and page, and
-// normal-mode keys (keys.sys.mjs) work when nothing in the UI has focus.
+// when you're not typing, Ctrl-h/l move between sidebar browse mode
+// (sidebar.sys.mjs) and the page, and normal-mode keys (keys.sys.mjs) work when nothing in the UI has focus.
 //
 // Cmd+K (or ␣ ␣, ␣ :, ␣ f f) opens the palette from palette/palette.sys.mjs.
 //
@@ -29,6 +29,7 @@
   const Ops = ChromeUtils.importESModule(`${BASE}ops.sys.mjs`);
   const Page = ChromeUtils.importESModule(`${BASE}page.sys.mjs`);
   const Automation = ChromeUtils.importESModule(`${BASE}automation.sys.mjs`);
+  const Sidebar = ChromeUtils.importESModule(`${BASE}sidebar.sys.mjs`);
   const HTML = "http://www.w3.org/1999/xhtml";
   const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "OS", "AltGraph"]);
   const TEXT_ELEMENTS = new Set(["input", "textarea", "search-textbox", "moz-input-box", "moz-input-search"]);
@@ -63,13 +64,34 @@
     requestAnimationFrame(waitForUrlbar);
   }
 
+  // Sidebar browse mode: j/k through the tab list (sidebar.sys.mjs).
+  let browse = null;
+
+  function getBrowse() {
+    browse ??= new Sidebar.BrowseMode(window, {
+      theme: () => Config.getConfig().theme,
+      toast: text => toast(text),
+      run: id => helpers.run(id),
+      keysFor: id => helpers.keysFor(id),
+      openActions: tabs => {
+        endChord();
+        clearSpace();
+        getPalette().actionsFor(tabs);
+      },
+    });
+    return browse;
+  }
+
   function focusSidebar() {
-    gBrowser.selectedBrowser.blur();
-    gBrowser.selectedTab?.focus();
+    endChord();
+    clearSpace();
+    palette?.close({ restore: false });
+    getBrowse().enter();
   }
 
   function focusContent() {
-    gBrowser.selectedBrowser.focus();
+    if (browse?.active) browse.leave({ focusPage: true });
+    else gBrowser.selectedBrowser.focus();
   }
 
   let lastCommand = null;
@@ -84,6 +106,8 @@
 
   const helpers = {
     toggleSidebar,
+    browseSidebar: () => focusSidebar(),
+    pageAction: (id, count) => pageAction(id, count),
     openZenCommands,
     openPalette,
     toast: text => toast(text),
@@ -338,6 +362,9 @@
   function startChord(source, onEnd = null) {
     endChord();
     clearSpace();
+    hideVimMenu();
+    // A chord's commands act on the tab you're on, not the sidebar's highlight.
+    if (browse?.active) browse.leave({ focusPage: false });
     chord = { source, path: [], onEnd, timer: 0, shown: false, repeating: false };
     if (source === "space-hold") {
       chord.shown = true;
@@ -570,6 +597,37 @@
     #zl-menu.zl-clean .zl-foot { display: none; }
 
     #zl-toast { left: 50%; bottom: 24px; transform: translateX(-50%); padding: 8px 12px; white-space: nowrap; }
+
+    /* Sidebar browse mode: highlight, selection, tabs to move, relative numbers. */
+    #zl-browse { position: fixed; bottom: 12px; z-index: 2147482999; padding: 8px 10px; box-sizing: border-box;
+      color-scheme: light dark; user-select: none; -moz-user-select: none; }
+    #zl-browse[hidden] { display: none; }
+    #zl-browse.zl-clean { font: 12px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      background: light-dark(rgba(250, 250, 252, .98), rgba(30, 30, 36, .97)); color: light-dark(#1d1d22, #e8e8ec);
+      border: 1px solid light-dark(rgba(0, 0, 0, .12), rgba(255, 255, 255, .12)); border-radius: 10px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, .3); }
+    #zl-browse.zl-terminal { font: 11.5px/1.45 "JetBrains Mono", "SF Mono", Menlo, monospace;
+      background: light-dark(#f5f5f7, #1a1b26); color: light-dark(#343b58, #a9b1d6);
+      border: 1px solid light-dark(#c8cbd9, #4b5068); border-radius: 8px; }
+    #zl-browse .zl-browse-head { font-weight: 600; }
+    #zl-browse .zl-browse-keys { margin-top: 3px; opacity: .7; }
+    :root[mantra-browse] tab[mantra-hl] > .tab-stack > .tab-background,
+    :root[mantra-browse] zen-folder[mantra-hl] > .tab-group-label-container {
+      outline: 2px solid var(--zen-primary-color, AccentColor) !important; outline-offset: -2px; }
+    :root[mantra-browse] tab[mantra-sel] > .tab-stack > .tab-background,
+    :root[mantra-browse] zen-folder[mantra-sel] > .tab-group-label-container {
+      background-color: color-mix(in srgb, var(--zen-primary-color, AccentColor) 28%, transparent) !important; }
+    :root[mantra-browse] tab[mantra-yank] > .tab-stack > .tab-background {
+      outline: 1px dashed var(--zen-primary-color, AccentColor) !important; outline-offset: -3px; }
+    :root[mantra-browse] .tab-content[mantra-rel],
+    :root[mantra-browse] .tab-group-label-container[mantra-rel] { position: relative; }
+    :root[mantra-browse] .tab-content[mantra-rel]::after,
+    :root[mantra-browse] .tab-group-label-container[mantra-rel]::after {
+      content: attr(mantra-rel); position: absolute; inset-inline-end: 6px; top: 50%; transform: translateY(-50%);
+      font: 10px/1 ui-monospace, "SF Mono", Menlo, monospace; opacity: .65; pointer-events: none; }
+    :root[mantra-browse] tab[mantra-hl] .tab-content[mantra-rel]::after,
+    :root[mantra-browse] zen-folder[mantra-hl] > .tab-group-label-container[mantra-rel]::after { opacity: 1; font-weight: 700; }
+    :root[mantra-browse] .tab-close-button { visibility: hidden; }
   `;
 
   function el(tag, className, text) {
@@ -671,16 +729,112 @@
   }
 
   // A normal-mode key from a page or the browser UI. Runs only commands
-  // bound to a key right now.
-  function runVimKey(id, arg = null) {
-    if (!Config.getConfig().vim || !Keys.allowedNormal(vimMap(), id, arg)) return false;
+  // bound to a key right now. count: the number typed first. fromWindow:
+  // pressed in the browser UI, so page commands go to the page from here.
+  function runVimKey(id, arg = null, count = 1, { fromWindow = false } = {}) {
+    hideVimMenu();
+    if (!Config.getConfig().vim || !Keys.allowedNormal(vimMap(), id, arg, { fromWindow })) return false;
     const command = commands.get(id);
     if (!command) return false;
-    runCommand(command, arg ?? undefined);
+    if (Keys.PAGE_ACTIONS.has(id)) {
+      runCommand(command, count);
+      return true;
+    }
+    const times = Keys.COUNTED.has(id) ? Math.min(Keys.MAX_REPEAT, Math.max(1, count)) : 1;
+    for (let i = 0; i < times; i++) runCommand(command, arg ?? undefined);
     return true;
   }
 
-  const chromeNormal = new Keys.NormalMode({ setTimeout, clearTimeout, run: (id, arg) => runVimKey(id, arg) });
+  // Runs a page command (pagekeys.sys.mjs) in the tab you're on. The page
+  // gets focus first, so hints and visual mode get the keys after it.
+  function pageAction(id, count) {
+    if (!Keys.PAGE_ACTIONS.has(id)) return;
+    const tab = gBrowser.selectedTab;
+    gBrowser.selectedBrowser.focus();
+    const n = Number.isInteger(count) && count > 0 ? count : 1;
+    Page.request(tab, { op: "action", id, count: n }).then(answer => {
+      if (!answer?.ok) toast("This page doesn't take Mantra's page keys");
+    });
+  }
+
+  // Short messages a page can ask for, by name. The page sends only the name
+  // and a number, never text.
+  const NOTICES = {
+    speed: value => `Speed ${value}×`,
+    noMedia: () => "No video or audio on this page",
+    noHints: () => "Nothing to click on screen",
+    noLinks: () => "No links on screen",
+    noInputs: () => "No text field on this page",
+    noText: () => "No text on screen",
+    copiedLink: () => "Copied link",
+    copiedText: () => "Copied text",
+    noNext: () => "No next page link",
+    noPrev: () => "No previous page link",
+    atTop: () => "Already at the top of the site",
+  };
+
+  function notice(kind, value) {
+    if (Object.hasOwn(NOTICES, kind)) toast(NOTICES[kind](value));
+  }
+
+  // The key menu for normal-mode keys: after menuDelay with "g" typed, it
+  // lists gg, gi, gu and the rest. Uses the chord menu's box.
+  let vimMenuTimer = 0;
+  let vimMenuShown = false;
+
+  function vimPending(typed) {
+    clearTimeout(vimMenuTimer);
+    const sequence = typed.replace(/^[1-9][0-9]*/, "");
+    if (!sequence || chord || !Config.getConfig().vim) {
+      hideVimMenu();
+      return;
+    }
+    vimMenuTimer = setTimeout(() => renderVimMenu(typed, sequence), vimMenuShown ? 0 : Config.getConfig().menuDelay);
+  }
+
+  function renderVimMenu(typed, sequence) {
+    if (chord) return;
+    const entries = Object.entries(vimMap())
+      .filter(([keys, id]) => id && keys.startsWith(sequence) && keys !== sequence && commands.get(id))
+      .sort(([a], [b]) => sortKeys(a.slice(sequence.length), b.slice(sequence.length)));
+    if (!entries.length) {
+      hideVimMenu();
+      return;
+    }
+    ensureMenu();
+    const theme = Config.getConfig().theme;
+    menu.className = `zl-${theme}`;
+    menu.replaceChildren();
+    const head = el("div", "zl-head");
+    const keys = el("span", "zl-keys");
+    keys.appendChild(el("kbd", "", typed));
+    head.append(keys, el("span", "zl-title", "Page keys"), el("span", "zl-hint", "esc cancels"));
+    const grid = el("div", "zl-grid");
+    for (const [rest, id] of entries) {
+      let label = commands.get(id).label;
+      if (theme === "terminal") label = label.toLowerCase();
+      const entry = el("div", "zl-entry");
+      entry.append(el("kbd", "", rest.slice(sequence.length)), el("span", "zl-arrow", "→"), el("span", "zl-label", label));
+      grid.appendChild(entry);
+    }
+    menu.append(head, grid);
+    menu.hidden = false;
+    vimMenuShown = true;
+  }
+
+  function hideVimMenu() {
+    clearTimeout(vimMenuTimer);
+    if (!vimMenuShown) return;
+    vimMenuShown = false;
+    if (!chord) hideMenu();
+  }
+
+  const chromeNormal = new Keys.NormalMode({
+    setTimeout,
+    clearTimeout,
+    run: (id, arg, count) => runVimKey(id, arg, count, { fromWindow: true }),
+    onPending: typed => vimPending(typed),
+  });
 
   // Section: window API, used by the parent actor
 
@@ -710,6 +864,8 @@
     startChord,
     chordKey,
     runVimKey,
+    vimPending,
+    notice,
     // Ids of commands that apply right now (for tests and scripts).
     available: () => [...commands.values()].filter(available).map(c => c.id),
     get chordActive() {
@@ -808,6 +964,20 @@
     }
     if (event.defaultPrevented || event.isComposing) return;
     if (target.closest?.("menupopup, panel")) return;
+
+    // Sidebar browse mode takes every key but the leader. The palette key
+    // opens the actions for the highlighted or selected tabs.
+    if (browse?.active) {
+      if (matchesShortcut(event, Config.getConfig().leader)) {
+        consume(event);
+        if (!event.repeat) startChord("leader");
+        return;
+      }
+      consume(event);
+      if (matchesShortcut(event, Config.getConfig().palette)) browse.actions();
+      else browse.handleKey(event);
+      return;
+    }
 
     // The leader works everywhere in the UI, also while typing.
     if (matchesShortcut(event, Config.getConfig().leader)) {
@@ -916,6 +1086,7 @@
 
   window.addEventListener("unload", () => {
     endChord();
+    browse?.leave({ focusPage: false });
     palette?.close({ restore: false });
     root.removeEventListener("keydown", onKeyDown, true);
     root.removeEventListener("keyup", onKeyUp, true);

@@ -188,7 +188,7 @@ function mediaElements(doc) {
 
 // The element a play or pause acts on: one that is playing, else the
 // largest video on screen, else the first.
-function mainMedia(doc) {
+export function mainMedia(doc) {
   const list = mediaElements(doc);
   const playing = list.find(m => !m.paused && !m.ended);
   if (playing) return playing;
