@@ -32,6 +32,7 @@
   const Page = ChromeUtils.importESModule(`${BASE}page.sys.mjs`);
   const Automation = ChromeUtils.importESModule(`${BASE}automation.sys.mjs`);
   const Sidebar = ChromeUtils.importESModule(`${BASE}sidebar.sys.mjs`);
+  const ArrangeModule = ChromeUtils.importESModule(`${BASE}arrange.sys.mjs`);
   const HTML = "http://www.w3.org/1999/xhtml";
   const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "OS", "AltGraph"]);
   const TEXT_ELEMENTS = new Set(["input", "textarea", "search-textbox", "moz-input-box", "moz-input-search"]);
@@ -84,6 +85,18 @@
     return browse;
   }
 
+  // Split arrange card: move and size panes on a grid (arrange.sys.mjs).
+  let arrange = null;
+
+  function openArrange({ onDone } = {}) {
+    endChord();
+    clearSpace();
+    palette?.close({ restore: false });
+    arrange ??= new ArrangeModule.Arrange(window, { theme: () => Config.getConfig().theme, onDone: undo => arrange.onDone?.(undo) });
+    arrange.onDone = onDone;
+    if (!arrange.open()) toast("Split two or more tabs first");
+  }
+
   function focusSidebar() {
     endChord();
     clearSpace();
@@ -109,6 +122,7 @@
   const helpers = {
     toggleSidebar,
     browseSidebar: () => focusSidebar(),
+    arrange: options => openArrange(options),
     pageAction: (id, count) => pageAction(id, count),
     openZenCommands,
     openPalette,
@@ -1018,6 +1032,11 @@
     // The palette has focus. It takes the keys it uses, the rest type.
     if (palette?.isOpen) {
       if (palette.handleKey(event)) consume(event);
+      return;
+    }
+    // The arrange card has focus and takes every plain key.
+    if (arrange?.active && arrange.handleKey(event)) {
+      consume(event);
       return;
     }
     const target = event.originalTarget;

@@ -147,6 +147,7 @@ export const DEFAULT_KEYS = Object.freeze({
   "w r": "split.rotate",
   "w f": "split.flip",
   "w =": "split.even",
+  "w a": "split.arrange",
   "w >": "split.wider",
   "w <": "split.narrower",
   "w +": "split.taller",
@@ -1292,6 +1293,12 @@ export function buildCommands(win, helpers) {
     C("split.rotate", "Rotate tabs in the split", "Split view", () => Ops.rotateSplitTabs(win), { when: () => (Ops.activeSplit(win)?.tabs?.length ?? 0) > 1 }),
     C("split.flip", "Flip split between rows and columns", "Split view", () => Ops.flipSplitLayout(win), { when: () => !!Ops.activeSplit(win)?.layoutTree }),
     C("split.even", "Make split panes the same size", "Split view", () => Ops.evenSplitSizes(win), { when: () => !!Ops.activeSplit(win)?.layoutTree }),
+    C("split.arrange", "Arrange split panes…", "Split view", () => helpers.arrange({
+      onDone: undo => {
+        Undo.record(win, "Arrange split panes", undo);
+        toast(`Panes arranged.${undoHint()}`);
+      },
+    }), { when: () => (Ops.activeSplit(win)?.tabs?.length ?? 0) > 1 }),
     // repeat: the chord stays in the w group, so ⌘. w > > > keeps going.
     ...[
       ["split.wider", "Make this pane wider", "width", RESIZE_STEP],

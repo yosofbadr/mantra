@@ -80,7 +80,7 @@ Bulk tab changes can be undone: close, move to workspace, folder changes, pin, m
 | `b` tabs | `d` close, `o` close others, `u` reopen, `c` duplicate, `p` pin, `m` mute, `a` media, `x` close duplicates, `s` sort, `g` group by site, `w` to workspace, `C` open in container, … |
 | `f` find | `f` everything, `t` tabs, `c` commands, `h` history, `b` bookmarks, `r` closed, `d` downloads, `x` extensions, `p` about: pages, `u` URL, `l` links on the page, `o` page outline, `g` text in open tabs, `a` tab playing sound |
 | `Tab` workspaces | `]` `[` next and previous, `1`–`9` by number, `n` new, `s` switch, `r` rename, `d` delete, … |
-| `w` split view | `v` side by side, `s` top and bottom, `g` grid, `>` `<` wider and narrower, `+` `-` taller and shorter, `=` even sizes, `r` rotate, `f` flip, `d` off, … |
+| `w` split view | `v` side by side, `s` top and bottom, `g` grid, `>` `<` wider and narrower, `+` `-` taller and shorter, `=` even sizes, `a` arrange on a grid, `r` rotate, `f` flip, `d` off, … |
 | `z` folders | `n` new, `a` add, `x` take out, `r` rename, `u` unpack, `d` delete, `w` to workspace, … |
 | `u` interface | `c` compact, `b` show or hide the sidebar, `s` sidebar side, `f` full screen, `T` Mantra theme, `v` vim layer, `o` open config, `r` reload config, … |
 | `y` copy | `y` URL, `m` Markdown link, `t` title, `h` site name, `a` a link on screen (hints) |
@@ -97,6 +97,8 @@ Bulk tab changes can be undone: close, move to workspace, folder changes, pin, m
 Sort (`b s`) and group by site (`b g`) show the new order or the folders first. Enter applies the change.
 
 Split view (`w v`, `w s`) splits the tabs you ⌘-clicked in the sidebar. With only the current tab, it asks which tab goes beside it. A grid (`w g`) needs 3 or 4 ⌘-clicked tabs. `w >` `w <` `w +` `w -` resize the current pane by 5%, like vim's `Ctrl-w`. They repeat without the leader: `⌘. w > > >` widens it three times, and a pause of 1.5 seconds ends it.
+
+`w a` opens a small card at the bottom of the page that shows the split as a map. Arrows pick a pane, Shift+arrows swap it with its neighbour, and `1`–`9` place it on part of the screen: `1` `2` left and right half, `3` `4` top and bottom half, `5` `6` left and right two thirds, `7` `8` `9` left, middle and right third. `r` rotates, `f` flips, `=` evens the sizes. Tab shows a 6×4 grid: move with the arrows, Space starts a box, Enter puts the pane in it, and the other panes fill the rest. With the mouse, drag a pane onto another to swap them, or drag across cells. Every change shows at once. Enter closes the card on the picked pane, Esc closes it where you are, and one Undo puts back the layout from before the card opened.
 
 `b D` closes the tab and goes to the last used tab. `b P` closes it and goes to the tab that opened it. `f k` lists every key.
 

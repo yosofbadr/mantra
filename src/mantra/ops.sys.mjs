@@ -371,6 +371,22 @@ function redraw(splitter, view) {
   splitter.applyGridLayout(view.layoutTree);
 }
 
+// Puts a new layout tree on the split on screen. A flat tree also sets
+// Zen's gridType, so Zen's own split commands see the real layout.
+export function setSplitTree(win, tree) {
+  const splitter = win.gZenViewSplitter;
+  const view = activeSplit(win);
+  if (!view || !tree) return false;
+  splitter.removeSplitters();
+  splitter._tabToSplitNode?.clear?.();
+  view.layoutTree = tree;
+  if (tree.children?.length && tree.children.every(c => !c.children?.length)) {
+    view.gridType = tree.direction === "row" ? "vsep" : "hsep";
+  }
+  splitter.applyGridLayout(tree);
+  return true;
+}
+
 // Each tab moves one place on, the last to the first.
 export function rotateSplitTabs(win) {
   const splitter = win.gZenViewSplitter;
