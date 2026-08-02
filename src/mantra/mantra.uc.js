@@ -28,6 +28,7 @@
   const Tidy = ChromeUtils.importESModule(`${BASE}tidy.sys.mjs`);
   const Ops = ChromeUtils.importESModule(`${BASE}ops.sys.mjs`);
   const Page = ChromeUtils.importESModule(`${BASE}page.sys.mjs`);
+  const Automation = ChromeUtils.importESModule(`${BASE}automation.sys.mjs`);
   const HTML = "http://www.w3.org/1999/xhtml";
   const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "OS", "AltGraph"]);
   const TEXT_ELEMENTS = new Set(["input", "textarea", "search-textbox", "moz-input-box", "moz-input-search"]);
@@ -106,6 +107,17 @@
       const command = commands.get(id);
       if (command) return runCommand(command);
     },
+    // One step of a chain: runs the command without making it the command
+    // that "repeat" runs or adding it to a chain being recorded.
+    runStep(id) {
+      const command = commands.get(id);
+      if (!command) return undefined;
+      if (!available(command)) {
+        toast(`${command.label}: not available here`);
+        return undefined;
+      }
+      return command.run();
+    },
     // Every binding, for the key list: chords as "⌘. b d" text and
     // normal-mode keys, each with its command id.
     bindings() {
@@ -154,7 +166,7 @@
 
   // Every chord -> command id: defaults, search engines, then the config.
   function currentKeys() {
-    const keys = { ...Registry.DEFAULT_KEYS };
+    const keys = { ...Registry.DEFAULT_KEYS, ...Registry.autoKeys(Config.getConfig()) };
     for (const { chord, command } of engineChords) keys[chord] = command.id;
     for (const [chord, id] of Object.entries(Config.getConfig().keys)) {
       if (id === null) delete keys[chord];
@@ -239,6 +251,7 @@
       return;
     }
     if (command.id !== "repeat") lastCommand = { command, arg };
+    Automation.noteRun(command);
     // Returns the command's promise, so the palette can wait for a step
     // command that loads its list first.
     try {
@@ -438,9 +451,11 @@
     if (event.detail?.changed?.includes("soundplaying")) Page.noteSound(event.target);
   }
 
-  // Section: duplicate notice
-  // When a new tab's first page is already open in another tab, a toast
-  // says where. Restored and duplicated tabs don't count.
+  // Section: new tabs (URL rules, duplicate notice)
+  // When a new tab's first web page matches a URL rule, the rule sends it
+  // to its workspace or container. Otherwise, when the page is already
+  // open in another tab, a toast says where. Restored and duplicated tabs
+  // don't count, nor tabs a chain or quickmark opened.
 
   const freshTabs = new WeakSet();
 
@@ -455,6 +470,14 @@
       if (!tab || !freshTabs.has(tab)) return;
       if (!/^https?$/.test(location?.scheme ?? "")) return;
       freshTabs.delete(tab);
+      if (Automation.placedByMantra(tab)) return;
+      const rule = Automation.findRule(Config.getConfig().rules ?? [], location);
+      if (rule) {
+        Automation.applyRule(window, tab, rule, location)
+          .then(text => text && toast(text))
+          .catch(error => console.error("[mantra] URL rule failed", rule.match, error));
+        return;
+      }
       if (Config.getConfig().duplicates !== "notify") return;
       const other = Tidy.otherCopies(window, tab)[0];
       if (!other) return;

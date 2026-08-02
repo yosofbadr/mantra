@@ -75,6 +75,8 @@ Bulk tab changes can be undone: close, move to workspace, folder changes, pin, m
 | `h` Harpoon | `a` add tab, `h` list, `d` remove tab, `c` clear |
 | `t` tidy | `t` overview, `d` close duplicates, `o` old tabs, `u` unload old tabs, `s` tabs by site, `m` tabs by memory, `x` stash tab, `X` stash workspace, `l` stashed lists |
 | `q` sessions | `s` save workspace, `l` sessions, `S` snapshots, `n` take a snapshot now |
+| `c` chains and rules | `r` record a chain (again to stop and save), `c` chains, `w` rule: this site opens in a workspace, `o` rule: this site opens in a container, `u` URL rules |
+| `m` quickmarks | `m` quickmarks, `+` save this tab as a quickmark, `*` save this workspace as a project, then `m` and the quickmark's key opens it |
 | single keys | `Space` tabs, `:` commands, `` ` `` last tab, `.` repeat last command, `U` undo, `o` `i` back and forward in the jump list, `1`–`4` Harpoon slots |
 
 Sort (`b s`) and group by site (`b g`) show the new order or the folders first. Enter applies the change.
@@ -122,6 +124,27 @@ Only http, https, file, about, data, view-source and moz-extension addresses are
 
 The page's own text never becomes HTML in the palette. Play and link clicks from the palette count as a click on the page, so autoplay rules allow them and Back still returns to the page.
 
+## Automation
+
+Chains, quickmarks and URL rules live in `mantra.json`. The palette writes them for you, and you can edit them by hand.
+
+- **Chains** run commands one after another. Record one with `c r`: run the commands, press `c r` again and give it a name. Commands that ask a question can't be replayed, so the recording leaves them out and the toast says which. A chain is also a palette command ("Chain: name"), and `.` repeats the whole chain. By hand, a step is a command id, `{ "wait": 500 }` (milliseconds, at most 10000) or `{ "open": "https://…", "where": "tab" }` with `where` one of `tab`, `current` or `background`. A step named `chain.other` runs another chain, at most 4 deep. A chain stops at the first step it can't run and shows a toast with the step number.
+- **Quickmarks** open a page or a set of pages with `m` and one key. `m +` saves this tab, `m *` saves every tab in this workspace as a project. `open` says how a set opens: `tabs`, `folder`, `split` (up to 4 pages) or `workspace`. When the page, folder or workspace is already open, the quickmark goes there instead. "Open a new copy" in `m m` opens it again. The keys `m`, `+` and `*` are taken.
+- **URL rules** send a new tab to a workspace or a container when its first page matches. `c w` and `c o` make a rule for the current site. A plain site such as `github.com` covers its subdomains. A pattern with `/` or `*`, such as `github.com/mozilla/*`, matches site and path from the start. The first matching rule wins, and `c u` changes the order. A container rule opens the page again in the container, because a tab can't change container. Rules leave pinned tabs, essentials, restored tabs and tabs a chain or quickmark opened alone.
+
+```json
+{
+  "chains": {
+    "focus": { "label": "Focus mode", "steps": ["tab.closeOthers", "ui.compact"] }
+  },
+  "quickmarks": {
+    "g": "https://github.com/notifications",
+    "w": { "name": "Work", "urls": ["https://mail.example.com", "https://calendar.example.com"], "open": "workspace" }
+  },
+  "rules": [{ "match": "github.com", "workspace": "Work" }]
+}
+```
+
 ## Config
 
 `<profile>/chrome/mantra.json`. A missing file means defaults. "Reload Mantra config" (`⌘. u r`) re-reads it. Mantra won't overwrite a file that isn't valid JSON. It shows a toast instead.
@@ -143,6 +166,9 @@ The page's own text never becomes HTML in the palette. Play and link clicks from
 | `snapshots` | `10` | How many snapshots to keep. `0` turns them off. |
 | `snapshotMinutes` | `30` | Minutes between snapshots, 5 to 1440 |
 | `duplicates` | `"notify"` | `"notify"` or `"off"`: the toast when a new tab's page is already open |
+| `chains` | `{}` | Command chains, see Automation. At most 50 steps each. |
+| `quickmarks` | `{}` | Quickmarks by key: an address, or `{ name, urls, open }` with at most 20 addresses |
+| `rules` | `[]` | URL rules: `{ match, workspace }` or `{ match, container }`, at most 100 |
 
 Assign keys, set aliases and add favorites from the palette, and it writes this file for you.
 
@@ -158,11 +184,12 @@ Built and tested in a separate test profile only. Nothing is installed in a dail
 | Movement: Harpoon, marks, jump list, opener relations, close and go, vim layer keys | done |
 | Tidy and sessions: stash, old tabs, sites, memory, sessions, snapshots, sort preview, duplicate notice | done |
 | Page lists and media: links, outline, text in open tabs, media list | done |
-| Automation, sidebar browse mode, page features | planned |
+| Automation: chains, chain recording, quickmarks and projects, URL rules | done |
+| Sidebar browse mode, page features | planned |
 
 ## No network code
 
-Mantra makes no requests of its own: no update checks, telemetry, remote config or plugins. It reads history and bookmarks through Firefox's read-only database connection. A web search runs only when you pick the search row, and there are no search suggestions. The clipboard is read only when you run a quicklink that uses `{clipboard}`. Usage counts for ranking are in `<profile>/chrome/mantra-usage.json`. Harpoon slots, marks, stashed lists, sessions and snapshots are in `<profile>/chrome/mantra-state.json`. Picking a slot whose tab was closed opens that slot's saved URL.
+Mantra makes no requests of its own: no update checks, telemetry, remote config or plugins. It reads history and bookmarks through Firefox's read-only database connection. A web search runs only when you pick the search row, and there are no search suggestions. The clipboard is read only when you run a quicklink that uses `{clipboard}`. Usage counts for ranking are in `<profile>/chrome/mantra-usage.json`. Harpoon slots, marks, stashed lists, sessions and snapshots are in `<profile>/chrome/mantra-state.json`. Picking a slot whose tab was closed opens that slot's saved URL. Chains and quickmarks open only the addresses you saved, and only when you run them.
 
 ## Layout
 
@@ -181,6 +208,7 @@ src/mantra/
   tidy.sys.mjs          stash, cleanup lists, sessions, snapshots
   page.sys.mjs          asks pages for links, headings, text and media
   pagedata.sys.mjs      reads those inside the page (loaded by the child actor)
+  automation.sys.mjs    chains, chain recording, quickmarks, URL rules
   actors/               page-side keys and page lists (child), trust check (parent)
   palette/              palette UI, data sources, filters, query syntax,
                         fuzzy match, usage counts, CSS

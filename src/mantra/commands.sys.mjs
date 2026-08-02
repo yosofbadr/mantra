@@ -11,13 +11,17 @@ import * as Usage from "./palette/usage.sys.mjs";
 import * as Move from "./movement.sys.mjs";
 import * as Tidy from "./tidy.sys.mjs";
 import * as Page from "./page.sys.mjs";
+import * as Automation from "./automation.sys.mjs";
+import * as Config from "./config.sys.mjs";
 
 // Chord prefix -> group name shown in the chord menu.
 export const GROUPS = Object.freeze({
   b: "Tabs",
+  c: "Chains and rules",
   f: "Find",
   g: "Go to",
   h: "Harpoon",
+  m: "Quickmarks",
   q: "Sessions",
   s: "Search with",
   t: "Tidy",
@@ -170,6 +174,16 @@ export const DEFAULT_KEYS = Object.freeze({
   "u T": "mantra.theme",
   "u o": "mantra.openConfig",
   "u r": "mantra.reloadConfig",
+
+  "c r": "chain.record",
+  "c c": "chain.list",
+  "c w": "rule.workspace",
+  "c o": "rule.container",
+  "c u": "rule.list",
+
+  "m m": "quickmark.list",
+  "m +": "quickmark.add",
+  "m *": "quickmark.addProject",
 
   "y y": "copy.url",
   "y m": "copy.markdown",
@@ -1259,7 +1273,244 @@ export function buildCommands(win, helpers) {
     list.push(C(`ws.${n}`, `Go to workspace ${n}`, "Workspaces", () => win.gZenWorkspaces?.shortcutSwitchTo(n - 1),
       { when: () => Ops.workspaceList(win).length >= n }));
   }
+  list.push(...automationCommands());
   return list;
+
+  // Section: automation (chains, quickmarks, URL rules from the config)
+  function automationCommands() {
+    const config = () => helpers.config();
+    const keys = id => helpers.keysFor(id);
+    const save = async (change, message) => {
+      try {
+        await change();
+        if (message) toast(typeof message === "function" ? message() : message);
+        return true;
+      } catch (error) {
+        toast(error?.toast ? error.message : "Couldn't save mantra.json");
+        return false;
+      }
+    };
+    const host = url => {
+      try {
+        return new URL(url).hostname.replace(/^www\./, "") || url;
+      } catch {
+        return url;
+      }
+    };
+    const markName = mark => mark.name || host(mark.urls[0]);
+    const stepText = s => (s.run ? helpers.commandById(s.run)?.label ?? s.run : s.wait !== undefined ? `wait ${s.wait} ms` : `open ${host(s.open)}`);
+    const slug = text => text.trim().toLowerCase().replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+    const MODES = {
+      tabs: ["As tabs", "Opens the pages next to the tab you're on", "▤"],
+      folder: ["As a folder", "Goes to the folder when it is open", "▢"],
+      split: ["As a split view", "Up to 4 pages side by side", "◫"],
+      workspace: ["As a workspace", "Switches to the workspace when it exists", "▦"],
+    };
+
+    // Chains.
+    const chains = Object.entries(config().chains ?? {}).map(([name, chain]) => C(`chain.${name}`, chain.label || `Chain: ${name}`, "Automation", async () => {
+      const result = await Automation.runChain(win, chain, { runStep: helpers.runStep, commandById: helpers.commandById });
+      if (!result.ok) toast(`Chain ${chain.label || name} stopped at ${result.error}`);
+    }));
+    const record = C("chain.record", "", "Automation", () => {
+      if (!Automation.isRecording()) {
+        Automation.startRecording();
+        const again = keys("chain.record");
+        toast(`Recording a chain. Run commands, then ${again || "this command"} again to save it.`);
+        return;
+      }
+      const { steps, skipped } = Automation.stopRecording();
+      if (!steps.length) return toast(skipped.length ? "Nothing to save: commands that ask a question can't be in a chain" : "Nothing recorded");
+      const left = skipped.length ? ` Left out (they ask a question): ${skipped.join(", ")}.` : "";
+      ui.ask({
+        crumb: "Save chain",
+        placeholder: "Name the chain…",
+        hint: `${plural(steps.length, "step")}: ${steps.map(id => stepText({ run: id })).join(" → ")}`,
+        verb: "Save",
+        label: text => {
+          const name = slug(text);
+          if (!name) return "Use letters or digits in the name";
+          return `Save ${plural(steps.length, "step")} as "${text.trim()}"${config().chains?.[name] ? " (replaces it)" : ""}`;
+        },
+        submit: text => {
+          const name = slug(text);
+          if (!name) return toast("Use letters or digits in the name");
+          return save(() => Config.setConfigEntry("chains", name, { label: text.trim().slice(0, 80), steps }), `Saved chain "${text.trim()}".${left}`);
+        },
+      });
+    }, { flow: true });
+    Object.defineProperty(record, "label", {
+      enumerable: true,
+      get: () => (Automation.isRecording() ? "Stop recording and save the chain" : "Record a chain"),
+    });
+    const chainRows = () => Object.entries(config().chains ?? {}).map(([name, chain]) => ({
+      key: `chain:${name}`,
+      title: chain.label || name,
+      sub: chain.steps.map(stepText).join(" → "),
+      glyph: "⛓",
+      acc: keys(`chain.${name}`),
+      actions: [
+        { label: "Run chain", hint: "↵", run: () => helpers.run(`chain.${name}`) },
+        { label: "Delete chain", danger: true, keep: true, run: () => save(() => Config.setConfigEntry("chains", name, undefined), `Deleted chain "${chain.label || name}"`).then(() => ui.refresh()) },
+      ],
+    }));
+
+    // Quickmarks.
+    const quickmarks = Object.entries(config().quickmarks ?? {}).map(([key, mark]) => C(`quickmark.${key}`, `Open ${markName(mark)}`, "Quickmarks", async () => {
+      const text = await Automation.openQuickmark(win, mark);
+      if (text) toast(text);
+    }));
+    const quickmarkRows = () => Object.entries(config().quickmarks ?? {}).map(([key, mark]) => ({
+      key: `quickmark:${key}`,
+      title: markName(mark),
+      sub: mark.urls.join(" · "),
+      icon: /^https?:/.test(mark.urls[0]) ? Sources.pageIcon(mark.urls[0]) : "",
+      acc: [keys(`quickmark.${key}`), mark.open !== "tabs" ? mark.open : ""].filter(Boolean).join(" · "),
+      actions: [
+        { label: "Open", hint: "↵", run: () => helpers.run(`quickmark.${key}`) },
+        { label: "Open a new copy", hint: "⌘↵", run: async () => {
+          const text = await Automation.openQuickmark(win, mark, { again: true });
+          if (text) toast(text);
+        } },
+        { label: "Copy addresses", run: () => {
+          Sources.copy(mark.urls.join("\n"));
+          toast(mark.urls.length > 1 ? `Copied ${mark.urls.length} addresses` : "Copied");
+        } },
+        { label: "Delete quickmark", danger: true, keep: true, run: () => save(() => Config.setConfigEntry("quickmarks", key, undefined), `Deleted quickmark ${key}`).then(() => ui.refresh()) },
+      ],
+    }));
+    // The ask step for a quickmark's key. mark: what to save.
+    const askKey = (crumb, mark) => ui.ask({
+      crumb,
+      placeholder: "One key…",
+      hint: `Type the key that opens it after ${keys("quickmark.list").replace(/ m$/, "") || "the leader"} m`,
+      verb: "Save",
+      label: text => {
+        const key = text.trim();
+        if (!Config.quickmarkKeyOk(key)) return `Can't use "${key}": one key, not ${Config.QUICKMARK_TAKEN.join(" ")}`;
+        const old = config().quickmarks?.[key];
+        return `m ${key} opens ${markName(mark)}${old ? ` (replaces ${markName(old)})` : ""}`;
+      },
+      submit: text => {
+        const key = text.trim();
+        if (!Config.quickmarkKeyOk(key)) return toast(`Can't use "${key}" as a quickmark key`);
+        return save(() => Config.setConfigEntry("quickmarks", key, mark), () => `${keys(`quickmark.${key}`) || `m ${key}`} opens ${markName(mark)}`);
+      },
+    });
+
+    // URL rules.
+    const saveRule = rule => {
+      const rules = [...(config().rules ?? [])];
+      const at = rules.findIndex(r => r.match === rule.match);
+      if (at >= 0) rules[at] = { ...rules[at], ...rule };
+      else rules.push(rule);
+      return Config.setConfigValue("rules", rules);
+    };
+    const ruleText = r => [r.workspace && `workspace ${r.workspace}`, r.container && `container ${r.container}`].filter(Boolean).join(", ");
+    const ruleRows = () => (config().rules ?? []).map((r, i, all) => ({
+      key: `rule:${r.match}`,
+      title: r.match,
+      sub: `New tabs open in ${ruleText(r)}`,
+      glyph: "→",
+      acc: i === 0 && all.length > 1 ? "checked first" : "",
+      actions: [
+        { label: "Delete rule", hint: "↵", danger: true, keep: true, run: () => save(() => Config.setConfigValue("rules", all.filter(x => x !== r)), `Deleted the rule for ${r.match}`).then(() => ui.refresh()) },
+        ...(i > 0 ? [{ label: "Check this rule first", keep: true, run: () => save(() => Config.setConfigValue("rules", [r, ...all.filter(x => x !== r)])).then(() => ui.refresh()) }] : []),
+      ],
+    }));
+    const siteHere = () => Ops.siteOf(tab());
+
+    return [
+      ...chains,
+      record,
+      C("chain.list", "Chains…", "Automation", () => {
+        if (!Object.keys(config().chains ?? {}).length) return toast(`No chains yet. ${keys("chain.record") || "Record a chain"} records one.`);
+        ui.pick({ crumb: "Chains", placeholder: "Search chains…", empty: "No chains left.", items: chainRows });
+      }, { flow: true }),
+      ...quickmarks,
+      C("quickmark.list", "Quickmarks…", "Quickmarks", () => {
+        if (!Object.keys(config().quickmarks ?? {}).length) return toast(`No quickmarks yet. ${keys("quickmark.add") || "Save this tab as a quickmark"} adds one.`);
+        ui.pick({ crumb: "Quickmarks", placeholder: "Search quickmarks…", empty: "No quickmarks left.", items: quickmarkRows });
+      }, { flow: true }),
+      C("quickmark.add", "Save this tab as a quickmark…", "Quickmarks", () => {
+        const t = tab();
+        const url = Sources.tabUrl(t);
+        if (!/^(https?|file):/.test(url)) return toast("Only web and file pages can be quickmarks");
+        askKey("Quickmark", { name: (t.label || "").slice(0, 60), urls: [url], open: "tabs" });
+      }, { flow: true }),
+      C("quickmark.addProject", "Save this workspace's tabs as a quickmark…", "Quickmarks", () => {
+        const urls = Automation.projectUrls(win);
+        if (!urls.length) return toast("No tabs here that can be saved");
+        const name = Ops.workspaceList(win).find(w => w.uuid === activeWs())?.name || "Project";
+        ui.pick({
+          crumb: "Quickmark",
+          placeholder: `Open these ${plural(urls.length, "tab")} again…`,
+          filter: false,
+          items: () => Object.entries(MODES)
+            .filter(([mode]) => (mode !== "folder" || win.gZenFolders) && (mode !== "workspace" || win.gZenWorkspaces) && (mode !== "split" || urls.length > 1))
+            .map(([mode, [title, sub, glyph]]) => ({
+              key: `mode:${mode}`,
+              title: mode === "folder" || mode === "workspace" ? `${title} named "${name}"` : title,
+              sub: mode === "split" && urls.length > 4 ? `The first 4 of ${urls.length} pages side by side` : sub,
+              glyph,
+              flow: true,
+              label: "Choose",
+              run: () => askKey(`Quickmark › ${title}`, { name, urls, open: mode }),
+            })),
+        });
+      }, { flow: true }),
+      C("rule.workspace", "Open this site's new tabs in a workspace…", "Automation", () => {
+        const site = siteHere();
+        if (!site) return toast("Rules work on web pages only");
+        ui.pick({
+          crumb: `Rule for ${site}`,
+          placeholder: "Pick a workspace…",
+          items: () => Ops.workspaceList(win).map(ws => ({
+            key: `rule-ws:${ws.uuid}`,
+            title: ws.name,
+            glyph: ws.icon || "▦",
+            actions: [
+              { label: "Save rule and move this tab", hint: "↵", run: async () => {
+                if (!(await save(() => saveRule({ match: site, workspace: ws.name }), `New ${site} tabs open in ${ws.name}`))) return;
+                const t = tab();
+                if (t.getAttribute("zen-workspace-id") !== ws.uuid && !t.pinned && !t.hasAttribute("zen-essential")) {
+                  await Ops.moveTabsToWorkspace(win, [t], ws.uuid);
+                  await Sources.switchToTab(win, t);
+                }
+              } },
+              { label: "Save rule only", hint: "⌘↵", run: () => save(() => saveRule({ match: site, workspace: ws.name }), `New ${site} tabs open in ${ws.name}`) },
+            ],
+          })),
+        });
+      }, { flow: true, when: () => Ops.workspaceList(win).length > 0 }),
+      C("rule.container", "Open this site's new tabs in a container…", "Automation", () => {
+        const site = siteHere();
+        if (!site) return toast("Rules work on web pages only");
+        ui.pick({
+          crumb: `Rule for ${site}`,
+          placeholder: "Pick a container…",
+          items: () => Browse.containers(win).map(c => ({
+            key: `rule-c:${c.id}`,
+            title: c.name,
+            glyph: "▣",
+            color: c.color,
+            actions: [
+              { label: "Save rule", hint: "↵", run: () => save(() => saveRule({ match: site, container: c.name }), `New ${site} tabs open in ${c.name}`) },
+            ],
+          })),
+        });
+      }, { flow: true, when: () => Browse.containers(win).length > 0 }),
+      C("rule.list", "URL rules…", "Automation", () => {
+        if (!(config().rules ?? []).length) return toast("No URL rules yet");
+        ui.pick({ crumb: "URL rules", placeholder: "Search rules…", empty: "No rules left.", items: ruleRows });
+      }, { flow: true }),
+    ];
+  }
+}
+
+// Chords made from the config: "m <key>" for each quickmark.
+export function autoKeys(config) {
+  return Object.fromEntries(Object.keys(config.quickmarks ?? {}).map(key => [`m ${key}`, `quickmark.${key}`]));
 }
 
 // Search engines installed in Firefox, as "s <letter>" chords. The letter is
