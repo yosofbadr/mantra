@@ -25,6 +25,34 @@ def act(*steps, release=True):
 # apps. focusmanager.testmode (set in the test profile's user.js, and here
 # in case it is missing) makes the window act as focused so keys reach it.
 m.cmd("WebDriver:ExecuteScript", {"script": "Services.prefs.setBoolPref('focusmanager.testmode', true)", "args": []})
+# Network guard: while a test runs, every request except to localhost and
+# 127.0.0.1 goes to a proxy on a closed local port, so it fails. A test that
+# goes wrong (say, Enter on the palette's web search row) can't reach the
+# internet. The old proxy settings are put back when the test exits, and at
+# the start of the next test if a test was killed first.
+import atexit
+_PROXY_PREFS = {"network.proxy.type": "Int", "network.proxy.http": "String", "network.proxy.http_port": "Int",
+                "network.proxy.ssl": "String", "network.proxy.ssl_port": "Int", "network.proxy.no_proxies_on": "String"}
+_GUARD_ON = """const P = Services.prefs; const prefs = %s;
+if (!P.prefHasUserValue('mantra.test.savedProxy')) {
+  const saved = {};
+  for (const [name, type] of Object.entries(prefs)) saved[name] = P.prefHasUserValue(name) ? [type, P['get' + type + 'Pref'](name)] : null;
+  P.setStringPref('mantra.test.savedProxy', JSON.stringify(saved));
+}
+P.setIntPref('network.proxy.type', 1);
+P.setStringPref('network.proxy.http', '127.0.0.1'); P.setIntPref('network.proxy.http_port', 9);
+P.setStringPref('network.proxy.ssl', '127.0.0.1'); P.setIntPref('network.proxy.ssl_port', 9);
+P.setStringPref('network.proxy.no_proxies_on', 'localhost, 127.0.0.1');""" % json.dumps(_PROXY_PREFS)
+_GUARD_OFF = """const P = Services.prefs; if (!P.prefHasUserValue('mantra.test.savedProxy')) return;
+const saved = JSON.parse(P.getStringPref('mantra.test.savedProxy'));
+for (const [name, value] of Object.entries(saved)) { if (value) P['set' + value[0] + 'Pref'](name, value[1]); else P.clearUserPref(name); }
+P.clearUserPref('mantra.test.savedProxy');"""
+m.cmd("WebDriver:ExecuteScript", {"script": _GUARD_ON, "args": []})
+def _guard_off():
+    try: m.cmd("WebDriver:ExecuteScript", {"script": _GUARD_OFF, "args": []})
+    except Exception as e: print("network guard: couldn't restore proxy settings:", e)
+atexit.register(_guard_off)
+
 compact = "return document.documentElement.getAttribute('zen-compact-mode')"
 st = "return {chord: mantra.chordActive, tab: gBrowser.tabs.indexOf(gBrowser.selectedTab), focus: (document.commandDispatcher.focusedElement||document.activeElement)?.localName}"
 META=""; ESC=""; ENTER=""; DOWN=""
