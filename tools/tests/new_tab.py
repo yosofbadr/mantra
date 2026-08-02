@@ -45,7 +45,7 @@ try:
     act(DOWN); time.sleep(0.4)
     rows = ex("""return [...document.querySelectorAll('#zl-pal .zp-row')].slice(0, 6).map(r => {
       const cs = getComputedStyle(r); return [cs.display, r.getBoundingClientRect().height]; })""")
-    check("B ↓ shows one-line rows 38px high", rows and all(d == "flex" and h == 38 for d, h in rows), rows)
+    check("B ↓ shows one-line rows 40px high", rows and all(d == "flex" and h == 40 for d, h in rows), rows)
     size = ex("return getComputedStyle(document.querySelector('#zl-pal .zp-title') || document.body).fontSize")
     check("B row titles are 14px", size == "14px", size)
 

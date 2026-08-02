@@ -54,8 +54,8 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
   color: light-dark(#18181c, #ededf2);
   --zp-dim: light-dark(#5c5c66, #a3a3ae); --zp-faint: light-dark(#6e6e78, #8a8a95);
   --zp-line: light-dark(rgba(0, 0, 0, .08), rgba(255, 255, 255, .07));
-  --zp-hover: light-dark(rgba(0, 0, 0, .045), rgba(255, 255, 255, .05));
-  --zp-cur: light-dark(rgba(0, 0, 0, .075), rgba(255, 255, 255, .1));
+  --zp-hover: light-dark(rgba(0, 0, 0, .045), rgba(255, 255, 255, .055));
+  --zp-cur: light-dark(rgba(0, 0, 0, .095), rgba(255, 255, 255, .14));
   --zp-tile: light-dark(rgba(0, 0, 0, .05), rgba(255, 255, 255, .07));
   --zp-match: light-dark(#000, #fff);
   /* Zen's accent can be too dark to read on the panel, so text and bars
@@ -73,8 +73,8 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
   box-shadow: 0 0 0 .5px rgba(0, 0, 0, .45), 0 24px 70px rgba(0, 0, 0, .5);
 }
 #zl-pal.zl-clean[preview] .zp-box { width: min(940px, calc(100vw - 24px)); }
-#zl-pal.zl-clean .zp-head { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 52px; flex: none;
-  border-bottom: 1px solid var(--zp-line); font-size: 16px; }
+#zl-pal.zl-clean .zp-head { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 56px; flex: none;
+  border-bottom: 1px solid var(--zp-line); font-size: 18px; }
 #zl-pal.zl-clean[compact] .zp-head { border-bottom-color: transparent; }
 #zl-pal.zl-clean[compact] .zp-body, #zl-pal.zl-clean[compact] .zp-foot { display: none; }
 #zl-pal.zl-clean .zp-lens { width: 17px; height: 17px; flex: none; fill: none; stroke: var(--zp-faint); stroke-width: 1.6; stroke-linecap: round; }
@@ -94,12 +94,20 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
 #zl-pal.zl-clean:not([preview]) .zp-prevbox { display: none; }
 #zl-pal.zl-clean .zp-prev { padding: 14px 16px; max-height: min(420px, 56vh); box-sizing: border-box; }
 #zl-pal.zl-clean .zp-sec { font-size: 11.5px; font-weight: 600; color: var(--zp-faint); padding: 10px 10px 4px; }
-#zl-pal.zl-clean .zp-row { gap: 10px; height: 38px; padding: 0 10px; box-sizing: border-box; border-radius: 8px; }
+#zl-pal.zl-clean .zp-row { gap: 11px; height: 40px; padding: 0 10px; box-sizing: border-box; border-radius: 8px; }
 #zl-pal.zl-clean .zp-mark { margin-inline-end: -2px; }
-#zl-pal.zl-clean .zp-icon { width: 20px; height: 20px; border-radius: 5px; background: var(--zp-tile); font-size: 12px; color: var(--zp-dim); }
-#zl-pal.zl-clean .zp-icon img { width: 16px; height: 16px; }
+#zl-pal.zl-clean .zp-icon { width: 22px; height: 22px; border-radius: 6px; font-size: 13px; color: var(--zp-dim); }
+#zl-pal.zl-clean .zp-icon img { width: 18px; height: 18px; }
+/* A coloured tile with a white glyph. Zen's own icons draw in the text colour. */
+#zl-pal.zl-clean :is(.zp-icon, .zp-bigicon)[toned] {
+  background: linear-gradient(to bottom, color-mix(in oklab, var(--zp-tone) 82%, #fff), var(--zp-tone));
+  color: #fff; -moz-context-properties: fill, stroke; fill: #fff; stroke: #fff;
+}
+#zl-pal.zl-clean .zp-icon[toned] { font-size: 15px; }
+#zl-pal.zl-clean .zp-icon[toned] img { width: 14px; height: 14px; }
 #zl-pal.zl-clean .zp-title { flex: 0 1 auto; max-width: 72%; }
-#zl-pal.zl-clean .zp-title b { font-weight: 650; }
+/* No bold matched letters: scattered bold letters break up the words. */
+#zl-pal.zl-clean :is(.zp-title, .zp-act-label) b { font-weight: inherit; color: inherit; }
 #zl-pal.zl-clean .zp-sub { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--zp-faint); font-size: 13px; }
 .zp-fav { flex: none; font-size: 11px; color: light-dark(#b15c00, #e0af68); margin-inline-end: 6px; }
 #zl-pal.zl-clean .zp-fav { margin: 0; }

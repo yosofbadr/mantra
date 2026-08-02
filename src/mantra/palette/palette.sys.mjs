@@ -34,7 +34,19 @@ const KIND_LABEL = { tab: "tab", cmd: "cmd", ws: "space", hist: "hist", book: "b
 const GLYPHS = {
   Tabs: "▭", Find: "⌕", Workspaces: "◫", "Split view": "◨", View: "◐", Copy: "⧉",
   "Search with": "⌕", Zen: "✦", Other: "›", Palette: "⌘", Folders: "▸", Glance: "◎", Page: "▤", Window: "▢",
+  "Go to": "→", Harpoon: "⇥", Media: "♪", Quickmarks: "◆", Sessions: "▦", Tidy: "≡", Automation: "⟳",
 };
+// Icon tile colours, by command group or item kind. A coloured tile tells
+// rows apart before you read them.
+const TONES = {
+  Tabs: "#3b82f6", Find: "#f59e0b", Workspaces: "#8b5cf6", "Split view": "#14b8a6", View: "#6366f1", Copy: "#22a55e",
+  "Search with": "#0ea5e9", Zen: "#ec4899", Folders: "#eab308", Glance: "#06b6d4", Page: "#10b981", Window: "#64748b",
+  tab: "#3b82f6", hist: "#64748b", book: "#eab308", web: "#0ea5e9", url: "#0ea5e9", link: "#0ea5e9", calc: "#f97316",
+  ws: "#8b5cf6", split: "#14b8a6", glance: "#06b6d4",
+  "Go to": "#0284c7", Harpoon: "#ef4444", Media: "#f43f5e", Quickmarks: "#ca8a04", Sessions: "#84cc16", Tidy: "#f97316",
+  Automation: "#d946ef",
+};
+const NEUTRAL_TONE = "#71717a";
 const PLACES_DELAY_MS = 60;
 const THUMB_WIDTH = 360;
 const MINUTE_MS = 60000;
@@ -47,6 +59,20 @@ const ago = Browse.ago;
 
 function shortUrl(url) {
   return url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+}
+
+// What a row shows under its title: just the site. The full address stays
+// in the preview, and search still matches it.
+function siteOf(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol === "http:" || u.protocol === "https:") return u.hostname.replace(/^www\./, "");
+    if (u.protocol === "about:") return url.replace(/[?#].*$/, "");
+    if (u.protocol === "data:") return "";
+    return u.protocol.replace(/:$/, "");
+  } catch {
+    return shortUrl(url);
+  }
 }
 
 function usageUrl(url) {
@@ -412,6 +438,7 @@ class Palette {
     for (const field of ["title", "sub", "glyph", "icon", "acc", "color", "kind", "danger", "chord", "ws", "pv"]) {
       if (row[field] !== undefined) item[field] = row[field];
     }
+    if (row.sub !== undefined) delete item.subText;
     item.key = row.key ?? (row.tab ? item.key : `opt:${row.title}`);
     item.usage = row.usage ?? (row.tab ? item.usage : null);
     if (row.actions) {
@@ -531,6 +558,7 @@ class Palette {
       kind: "tab",
       title: tab.label || url,
       sub: shortUrl(url),
+      subText: siteOf(url),
       icon: Sources.iconForTab(win, tab),
       glyph: "▭",
       acc: current ? `current · ${place}` : place,
@@ -659,6 +687,7 @@ class Palette {
       kind,
       title: row.title || shortUrl(row.url),
       sub: shortUrl(row.url),
+      subText: siteOf(row.url),
       icon: Sources.pageIcon(row.url),
       glyph: row.bookmarked ? "★" : "◷",
       acc: row.bookmarked ? "bookmark" : ago(row.lastVisit),
@@ -1811,7 +1840,8 @@ class Palette {
     }
     row.append(kind, this.#icon(item, "zp-icon"), this.#marked(item.title, item.positions, "zp-title"));
     if (item.usage && this.#favKeys().has(item.usage)) row.appendChild(this.#make("span", "zp-fav", "★"));
-    if (item.sub) row.appendChild(this.#make("span", "zp-sub", item.alias ? `${item.sub} · ${item.alias}` : item.sub));
+    const sub = item.subText ?? item.sub;
+    if (sub) row.appendChild(this.#make("span", "zp-sub", item.alias ? `${sub} · ${item.alias}` : sub));
     const acc = this.#make("span", "zp-acc");
     if (this.#host.theme() === "clean" && this.#view().root) {
       // A quiet type word. Keys show on the selected row only (CSS).
@@ -1848,6 +1878,11 @@ class Palette {
       box.appendChild(img);
     } else {
       box.textContent = item.glyph || "";
+    }
+    if (!item.icon || !["tab", "hist", "book", "link"].includes(item.kind)) {
+      // Site icons stand on their own; glyphs and Zen's plain icons get a tile.
+      box.setAttribute("toned", "");
+      box.style.setProperty("--zp-tone", TONES[item.kind === "cmd" ? item.sub : item.kind] ?? NEUTRAL_TONE);
     }
     return box;
   }

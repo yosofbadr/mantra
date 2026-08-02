@@ -73,7 +73,7 @@ try:
     cmdk(); wait_for(is_open)
     typ("tab")
     r = rows()
-    check("A typing shows one-line rows", r and all(x["h"] == 38 for x in r), r)
+    check("A typing shows one-line rows", r and all(x["h"] == 40 for x in r), r)
     check("A every row has a type word", r and all(x["type"] for x in r), r)
     check("A keys show only on the selected row", all((k == "none") != x["cur"] for x in r for k in x["keys"]), r)
     check("A no section titles", pal("return p.querySelectorAll('.zp-sec').length") == 0)
