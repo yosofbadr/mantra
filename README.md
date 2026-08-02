@@ -100,7 +100,7 @@ With `"vim": true`, these work when you're not typing in a field:
 | `.` | Repeat last command |
 | `?` | List every key |
 | `Ctrl-h` (`Ctrl-l` with the sidebar on the right) | Browse the sidebar |
-| `Esc` | In a text field: leave the field |
+| `Esc` | In a text field: leave the field. If the page uses the first `Esc` (to close its suggestions), a second `Esc` leaves |
 | `j` `k` `h` `l` | Scroll down, up, left, right |
 | `d` `u`, `Ctrl-d` `Ctrl-u` | Half a page down and up |
 | `gg` `G` | Top and bottom of the page |
@@ -124,7 +124,7 @@ Change them with `vimKeys` in the config.
 
 These need the vim layer for single keys. The same actions are under `⌘. p` and `⌘. y` without it.
 
-- **Hints.** `f` puts a letter label on every link, button and field on screen, in reading order. Type the label to click it. `F` and `gf` open links in a new or background tab, `ya` copies a link, `i` labels text fields only and focuses the field at once when there is only one. `Esc` cancels and `Backspace` takes back a letter. Labels are drawn in a layer the page's scripts can't see or change, and clicks are real mouse events, so the page's own handlers run.
+- **Hints.** `f` puts a letter label on every link, button and field on screen, in reading order. Type the label to click it. `F` and `gf` open links in a new or background tab, `ya` copies a link, `i` labels text fields only and focuses the field at once when there is only one. `Esc` cancels and `Backspace` takes back a letter. Labels are dark on light pages and yellow on dark pages, never overlap each other, and hide as soon as they stop matching what you typed. Labels are drawn in a layer the page's scripts can't see or change, and clicks are real mouse events, so the page's own handlers run.
 - **Visual mode.** `v` selects from the selection, or from the first text on screen. Move with `h` `j` `k` `l`, `w` `b`, `0` `$`, `gg` `G`, swap ends with `o`, switch to line mode with `V`, and copy with `y`. A badge in the corner shows the mode.
 - **Pass-through.** `p` hands every key to the page until `Esc`, for sites with their own shortcuts. `Alt-i` hands over one key. `⌘.` and `⌘K` still work.
 - **Video speed.** `-` and `=` change the speed of the page's main video or audio in steps of 0.25 (0.25× to 4×). A toast shows the new speed.

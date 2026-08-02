@@ -86,10 +86,51 @@ class Layer {
   }
 }
 
-const LABEL_CSS = "position:absolute;padding:1px 4px;border-radius:3px;font:bold 11px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;"
-  + "background:#f6c177;color:#191724;border:1px solid #191724;box-shadow:0 1px 3px rgba(0,0,0,.4);text-transform:uppercase;white-space:nowrap;";
+// Hint labels: large, bold and high contrast. Dark labels on light pages,
+// yellow labels on dark pages, so they stand out from the page either way.
+const LABEL_CSS = "position:absolute;padding:2px 5px;border-radius:5px;font:700 13px/1.15 ui-monospace,SFMono-Regular,Menlo,monospace;"
+  + "letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;";
+const LABEL_THEME = {
+  light: "background:#18181f;color:#fff;border:1px solid rgba(255,255,255,.28);box-shadow:0 1px 2px rgba(0,0,0,.25),0 3px 10px rgba(0,0,0,.28);",
+  dark: "background:#ffd75e;color:#17140a;border:1px solid rgba(0,0,0,.45);box-shadow:0 1px 2px rgba(0,0,0,.4),0 3px 10px rgba(0,0,0,.45);",
+};
+// Typed letters fade, the next letter to type gets the accent.
+const LABEL_TYPED = "opacity:.4;";
+const LABEL_NEXT = { light: "color:#ffd75e;", dark: "color:#b4380c;" };
+
 const BADGE_CSS = "position:absolute;right:12px;bottom:12px;padding:3px 8px;border-radius:4px;font:bold 12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;"
   + "background:#191724;color:#e0def4;border:1px solid #524f67;";
+
+// "light" or "dark": the page's background behind the body text.
+export function pageTone(doc) {
+  const win = doc.defaultView;
+  for (const el of [doc.body, doc.documentElement]) {
+    if (!el) continue;
+    const m = win.getComputedStyle(el)?.backgroundColor?.match(/[\d.]+/g);
+    if (!m || (m.length > 3 && Number(m[3]) < 0.5)) continue;
+    const [r, g, b] = m.map(Number);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 128 ? "light" : "dark";
+  }
+  return win.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+// Moves labels right until none overlaps another. All labels have the same
+// size, so one measured label gives the size of every label.
+export function spreadLabels(spots, width, height, viewWidth) {
+  const placed = [];
+  for (const spot of spots) {
+    spot.left = clamp(spot.left, 0, Math.max(0, viewWidth - width));
+    for (let tries = 0; tries < 8; tries++) {
+      const hit = placed.find(o => spot.left < o.left + width + 1 && o.left < spot.left + width + 1
+        && spot.top < o.top + height && o.top < spot.top + height);
+      if (!hit) break;
+      spot.left = hit.left + width + 2;
+    }
+    spot.left = Math.min(spot.left, Math.max(0, viewWidth - width));
+    placed.push(spot);
+  }
+  return spots;
+}
 
 // Section: page checks
 
@@ -355,27 +396,39 @@ export class PageKeys {
     }
     const labels = hintLabels(targets.length);
     const layer = this.#layerFor();
-    const items = targets.map(({ el, rect }, i) => {
-      const node = layer.make("div", `${LABEL_CSS}left:${Math.max(0, rect.left)}px;top:${Math.max(0, rect.top)}px;`);
+    const tone = pageTone(this.#doc);
+    const items = targets.map(({ el }, i) => {
+      const node = layer.make("div", LABEL_CSS + LABEL_THEME[tone]);
+      node.textContent = labels[i];
       layer.box.appendChild(node);
       return { el, label: labels[i], node };
     });
+    const size = items[0].node.getBoundingClientRect();
+    const spots = targets.map(({ rect }) => ({ left: Math.max(0, rect.left - 2), top: Math.max(0, rect.top - 2) }));
+    spreadLabels(spots, size.width, size.height, this.#doc.defaultView.innerWidth);
+    items.forEach((item, i) => {
+      item.node.style.left = `${spots[i].left}px`;
+      item.node.style.top = `${spots[i].top}px`;
+    });
     this.#mode = "hints";
-    this.#hints = { action, items, typed: "" };
+    this.#hints = { action, items, typed: "", tone };
     this.#renderHints();
   }
 
   #renderHints() {
-    const { items, typed } = this.#hints;
+    const { items, typed, tone } = this.#hints;
     const doc = this.#doc;
     for (const item of items) {
       const match = item.label.startsWith(typed);
       item.node.style.display = match ? "" : "none";
       if (!match) continue;
       const done = doc.createElement("span");
-      done.style.cssText = "opacity:.45;";
+      done.style.cssText = LABEL_TYPED;
       done.textContent = typed;
-      item.node.replaceChildren(done, doc.createTextNode(item.label.slice(typed.length)));
+      const next = doc.createElement("span");
+      if (typed) next.style.cssText = LABEL_NEXT[tone];
+      next.textContent = item.label.slice(typed.length);
+      item.node.replaceChildren(done, next);
     }
   }
 

@@ -41,6 +41,8 @@ import { PageKeys, REPEATABLE } from "chrome://sine/content/mantra/pagekeys.sys.
 
 const FROM_PAGE = new Set(["toggle-sidebar", "commands"]);
 const TRUSTED_KEY_WINDOW_MS = 500;
+// A second Esc in the same text field within this time always leaves it.
+const ESC_AGAIN_MS = 1500;
 // If the parent never answers (it should), stop swallowing keys after this.
 const CHORD_STALE_MS = 60000;
 // Shortest hold that counts as holding Space.
@@ -330,11 +332,18 @@ export class MantraChild extends JSWindowActorChild {
   }
 
   // Esc in a text field: if the page didn't use it (closing its own popup),
-  // leave the field so normal-mode keys work again.
+  // leave the field so normal-mode keys work again. Some pages use every
+  // Esc (search boxes with suggestions), so a second Esc in the same field
+  // soon after always leaves it.
+  #lastEsc = null;
   #leaveFieldAfter(event) {
     const element = this.#activeElement();
+    const again = this.#lastEsc?.element === element && Date.now() - this.#lastEsc.at < ESC_AGAIN_MS;
+    this.#lastEsc = { element, at: Date.now() };
     setTimeout(() => {
-      if (event.defaultPrevented || this.#activeElement() !== element) return;
+      if (this.#activeElement() !== element) return;
+      if (event.defaultPrevented && !again) return;
+      this.#lastEsc = null;
       element?.blur?.();
     }, 0);
   }
