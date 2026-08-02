@@ -115,7 +115,8 @@ try:
 
     # G. Sort unpinned tabs by title through the step.
     leader("b", "s"); typ("a to z"); act(ENTER); time.sleep(0.6)
-    loose = ex("return gBrowser.tabs.filter(t => !t.pinned && !t.hidden && !t.hasAttribute('zen-empty-tab')).map(t => t.label)")
+    # Tabs in a split view keep their place, so they are not checked.
+    loose = ex("return gBrowser.tabs.filter(t => !t.pinned && !t.hidden && !t.splitView && !t.hasAttribute('zen-empty-tab')).map(t => t.label)")
     check("G sorted A to Z", loose == sorted(loose, key=lambda x: x.lower()) or loose == sorted(loose), loose)
 
     # H. Folder to workspace, then delete that workspace through the step.

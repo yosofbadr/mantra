@@ -87,6 +87,7 @@
       pick: spec => step("pick", spec),
       ask: spec => step("ask", spec),
       confirm: spec => step("confirm", spec),
+      refresh: () => palette?.refresh(),
     },
     repeat() {
       if (lastCommand) runCommand(lastCommand);
@@ -193,9 +194,11 @@
       return;
     }
     if (command.id !== "repeat") lastCommand = command;
+    // Returns the command's promise, so the palette can wait for a step
+    // command that loads its list first.
     try {
       const result = command.run();
-      if (result?.catch) result.catch(error => console.error("[mantra] command failed", command.id, error));
+      return result?.catch ? result.catch(error => console.error("[mantra] command failed", command.id, error)) : result;
     } catch (error) {
       console.error("[mantra] command failed", command.id, error);
     }

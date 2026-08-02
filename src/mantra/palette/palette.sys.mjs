@@ -12,6 +12,7 @@ import * as Usage from "./usage.sys.mjs";
 import * as Sources from "./sources.sys.mjs";
 import * as Filters from "./filters.sys.mjs";
 import * as Ops from "../ops.sys.mjs";
+import * as Browse from "../browse.sys.mjs";
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -21,8 +22,9 @@ const SCOPES = {
   ">": { name: "Commands", placeholder: "Search commands…" },
   "#": { name: "History", placeholder: "Search history…" },
   "*": { name: "Bookmarks", placeholder: "Search bookmarks…" },
+  "<": { name: "Closed", placeholder: "Search recently closed tabs and windows…" },
 };
-const KIND_LABEL = { tab: "tab", cmd: "cmd", ws: "space", hist: "hist", book: "book", url: "url", web: "web", opt: "", do: "do" };
+const KIND_LABEL = { tab: "tab", cmd: "cmd", ws: "space", hist: "hist", book: "book", url: "url", web: "web", opt: "", do: "do", closed: "closed", page: "page", dl: "dl", ext: "ext" };
 const GLYPHS = {
   Tabs: "▭", Find: "⌕", Workspaces: "◫", "Split view": "◨", View: "◐", Copy: "⧉",
   "Search with": "⌕", Zen: "✦", Other: "›", Palette: "⌘", Folders: "▸", Glance: "◎", Page: "▤", Window: "▢",
@@ -35,14 +37,7 @@ export function createPalette(win, host) {
   return new Palette(win, host);
 }
 
-function ago(ms) {
-  if (!ms) return "";
-  const minutes = Math.max(0, Math.round((Date.now() - ms) / MINUTE_MS));
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 1440) return `${Math.round(minutes / 60)} h ago`;
-  return `${Math.round(minutes / 1440)} d ago`;
-}
+const ago = Browse.ago;
 
 function shortUrl(url) {
   return url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
@@ -116,6 +111,11 @@ class Palette {
     const view = this.#stepView(spec);
     if (this.isOpen) this.#pushView(view);
     else this.open(null, view);
+  }
+
+  // Draw the current list again, after an action changed what it shows.
+  refresh() {
+    if (this.isOpen) this.#render();
   }
 
   // restore: put focus back where it was before the palette opened.
@@ -282,7 +282,7 @@ class Palette {
     } else {
       item = { kind: "opt", glyph: "›", actions: () => [] };
     }
-    for (const field of ["title", "sub", "glyph", "icon", "acc", "color", "kind", "danger", "chord", "ws"]) {
+    for (const field of ["title", "sub", "glyph", "icon", "acc", "color", "kind", "danger", "chord", "ws", "pv"]) {
       if (row[field] !== undefined) item[field] = row[field];
     }
     item.key = row.key ?? (row.tab ? item.key : `opt:${row.title}`);
@@ -547,6 +547,18 @@ class Palette {
       .sort((a, b) => b.score - a.score);
   }
 
+  #browseCtx() {
+    return { win: this.#win, copy: text => this.#copy(text), toast: text => this.#host.toast(text), refresh: () => this.refresh() };
+  }
+
+  #closedItems() {
+    const ctx = this.#browseCtx();
+    return {
+      tabs: Browse.closedTabs(this.#win).map(c => this.#rowItem(Browse.closedTabRow(ctx, c))),
+      windows: Browse.closedWindows(this.#win).map(c => this.#rowItem(Browse.closedWindowRow(ctx, c))),
+    };
+  }
+
   #recency(tab) {
     const minutes = (Date.now() - (tab.lastAccessed || 0)) / MINUTE_MS;
     return minutes < 10 ? 4 : minutes < 60 ? 2 : minutes < 1440 ? 1 : 0;
@@ -564,6 +576,10 @@ class Palette {
       const items = this.#commandItems();
       const groups = [...new Set(items.map(i => i.sub))];
       return groups.map(title => ({ title, items: items.filter(i => i.sub === title) }));
+    }
+    if (scope === "<") {
+      const closed = this.#closedItems();
+      return [{ title: "Closed tabs", items: closed.tabs }, { title: "Closed windows", items: closed.windows }];
     }
     if (scope === "#" || scope === "*") {
       return [{ title: SCOPES[scope].name, items: this.#placesFor("", scope).map(row => this.#placeItem(row)) }];
@@ -597,7 +613,7 @@ class Palette {
     if ((!scope || scope === "@") && Filters.hasFilters(query)) return this.#filteredResults(query, grouped);
     if (!query.trim()) return { sections: this.#emptyResults(scope), empty: scope ? `No ${SCOPES[scope].name.toLowerCase()} yet.` : "" };
     const win = this.#win;
-    const want = kind => !scope || { "@": ["tab"], ">": ["cmd", "ws"], "#": ["hist", "book"], "*": ["book"] }[scope].includes(kind);
+    const want = kind => !scope || { "@": ["tab"], ">": ["cmd", "ws"], "#": ["hist", "book"], "*": ["book"], "<": ["closed"] }[scope].includes(kind);
     const scored = [];
     const openUrls = new Set();
     if (want("tab")) {
@@ -624,6 +640,26 @@ class Palette {
         if (found) scored.push({ group: "Workspaces", score: found.score + 4 + Usage.bonus(item.usage), item: { ...item, positions: found.positions } });
       }
     }
+    if (want("closed")) {
+      const closed = this.#closedItems();
+      for (const item of [...closed.tabs, ...closed.windows]) {
+        const found = match(query, item.title, item.sub || "");
+        // In the main search, a closed tab ranks below open tabs and commands.
+        if (found) scored.push({ group: "Recently closed", score: found.score + (scope ? 0 : -2), item: { ...item, positions: found.positions } });
+      }
+    }
+    // "about:pro" lists matching about: pages.
+    const about = /^about:(\S*)$/i.exec(query.trim());
+    let aboutHits = 0;
+    if (!scope && about) {
+      const ctx = this.#browseCtx();
+      Browse.aboutPages().forEach((page, index) => {
+        if (!page.name.startsWith(about[1].toLowerCase())) return;
+        aboutHits++;
+        // aboutPages() lists the useful pages first; keep that order.
+        scored.push({ group: "Pages", score: 30 - index / 100, item: this.#rowItem(Browse.aboutRow(ctx, page)) });
+      });
+    }
     if (want("hist") || want("book")) {
       for (const row of this.#placesFor(query, scope)) {
         if (openUrls.has(usageUrl(row.url))) continue;
@@ -635,7 +671,7 @@ class Palette {
     }
     scored.sort((a, b) => b.score - a.score);
 
-    const url = scope ? null : Sources.fixupUrl(query);
+    const url = scope || aboutHits ? null : Sources.fixupUrl(query);
     const top = url ? [this.#urlItem(url)] : [];
     const web = scope ? null : this.#webItem(query.trim());
     const sections = [];
@@ -646,7 +682,7 @@ class Palette {
         rest = scored.slice(1);
       }
       sections.push({ title: "Top hit", items: top });
-      const limits = { Tabs: 8, Commands: 6, Workspaces: 3, Bookmarks: 5, History: 6 };
+      const limits = { Pages: 8, Tabs: 8, Commands: 6, Workspaces: 3, "Recently closed": scope ? 40 : 3, Bookmarks: 5, History: 6 };
       for (const [group, limit] of Object.entries(limits)) {
         sections.push({ title: group, items: rest.filter(x => x.group === group).slice(0, limit).map(x => x.item) });
       }
@@ -805,17 +841,21 @@ class Palette {
     const run = () => {
       try {
         const result = action.run();
-        if (result?.catch) result.catch(report);
+        return result?.catch ? result.catch(report) : result;
       } catch (error) {
         report(error);
       }
     };
     if (action.flow) {
       // A step command that finished without asking anything closes the
-      // palette like any other command.
+      // palette like any other command. Some load their list first.
       const before = this.#view();
-      run();
-      if (this.isOpen && this.#view() === before) this.close();
+      const finish = () => {
+        if (this.isOpen && this.#view() === before) this.close();
+      };
+      const result = run();
+      if (result?.then) result.then(finish);
+      else finish();
       return;
     }
     if (action.keep) {
@@ -1274,8 +1314,8 @@ class Palette {
       hint("⌃n ⌃p", "move");
       // Marks and scope prefixes only work in the main search.
       if (this.#view().root) {
-        hint("⇥", "mark");
-        hint("@ > # *", "tabs cmds hist bkm");
+        if (!this.#view().scope || this.#view().scope === "@") hint("⇥", "mark");
+        hint("@ > # * <", "tabs cmds hist bkm closed");
         hint("is: ws: site: age: in:", "filter");
       }
       return;
@@ -1382,6 +1422,10 @@ class Palette {
       pv.append(this.#icon(item, "zp-bigicon"), m("div", "zp-pv-title", item.query));
       add("Engine", item.engineName);
       add("Note", "Sent to the search engine only when you pick this row.");
+    } else if (item.pv) {
+      pv.append(this.#icon(item, "zp-bigicon"), m("div", "zp-pv-title", item.pv.title ?? item.title));
+      if (item.pv.url) pv.appendChild(m("div", "zp-pv-url", item.pv.url));
+      for (const [label, value] of item.pv.meta ?? []) add(label, value);
     }
     if (meta.childNodes.length) pv.appendChild(meta);
     prev.appendChild(pv);

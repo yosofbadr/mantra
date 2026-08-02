@@ -5,6 +5,7 @@
 
 import * as Ops from "./ops.sys.mjs";
 import * as Sources from "./palette/sources.sys.mjs";
+import * as Browse from "./browse.sys.mjs";
 
 // Chord prefix -> group name shown in the chord menu.
 export const GROUPS = Object.freeze({
@@ -52,6 +53,7 @@ export const DEFAULT_KEYS = Object.freeze({
   "b K": "tab.moveTop",
   "b J": "tab.moveBottom",
   "b b": "tab.bookmark",
+  "b C": "tab.container",
 
   "f f": "find.all",
   "f u": "find.url",
@@ -60,6 +62,10 @@ export const DEFAULT_KEYS = Object.freeze({
   "f b": "find.bookmarks",
   "f h": "find.history",
   "f a": "tab.playing",
+  "f r": "find.closed",
+  "f d": "find.downloads",
+  "f x": "find.extensions",
+  "f p": "find.about",
 
   "Tab ]": "ws.next",
   "Tab [": "ws.previous",
@@ -142,6 +148,16 @@ function plural(n, word) {
 export function buildCommands(win, helpers) {
   const { gBrowser } = win;
   const { ui, toast } = helpers;
+  // For the rows in browse.sys.mjs.
+  const browseCtx = {
+    win,
+    copy: text => {
+      Sources.copy(text);
+      toast("Copied");
+    },
+    toast,
+    refresh: () => ui.refresh(),
+  };
   const tab = () => gBrowser.selectedTab;
   const listTab = () => Ops.currentTab(win);
   // extra: { zen: "<command id>" } when it runs a Zen command, so the
@@ -224,6 +240,23 @@ export function buildCommands(win, helpers) {
     C("find.commands", "Find commands", "Find", () => helpers.openPalette(">"), { hidden: true }),
     C("find.bookmarks", "Find bookmarks", "Find", () => helpers.openPalette("*"), { hidden: true }),
     C("find.history", "Find in history", "Find", () => helpers.openPalette("#"), { hidden: true }),
+    C("find.closed", "Recently closed tabs and windows", "Find", () => helpers.openPalette("<")),
+    C("find.downloads", "Downloads…", "Find", async () => {
+      const list = await Browse.downloads();
+      if (!list.length) return toast("No downloads yet");
+      ui.pick({ crumb: "Downloads", placeholder: "Search downloads…", empty: "No downloads left.", items: () => list.map(d => Browse.downloadRow(browseCtx, d, list)) });
+    }, { flow: true }),
+    C("find.extensions", "Extensions…", "Find", async () => {
+      const list = await Browse.extensions();
+      if (!list.length) return toast("No extensions installed");
+      ui.pick({ crumb: "Extensions", placeholder: "Search extensions…", items: () => list.map(a => Browse.extensionRow(browseCtx, a)) });
+    }, { flow: true }),
+    C("find.about", "Browser pages (about:)…", "Find", () => {
+      ui.pick({ crumb: "about: pages", placeholder: "Search about: pages…", items: () => Browse.aboutPages().map(p => Browse.aboutRow(browseCtx, p)) });
+    }, { flow: true }),
+    C("tab.container", "Open in container…", "Tabs", () => {
+      ui.pick({ crumb: "Containers", placeholder: "Pick a container…", items: () => Browse.containers(win).map(c => Browse.containerRow(browseCtx, c)) });
+    }, { flow: true, when: () => Browse.containers(win).length > 0 }),
     C("find.url", "Open URL or search", "Find", () => {
       if (!doCommand(win, "Browser:OpenLocation")) win.gURLBar.select();
     }),
