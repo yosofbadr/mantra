@@ -167,3 +167,14 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
 .zl-terminal .zp-act.cur { background: var(--zp-cur); color: light-dark(#000, #fff); }
 .zl-terminal .zp-act.danger { color: light-dark(#c0304b, #f7768e); }
 .zl-terminal .zp-row.danger .zp-title { color: light-dark(#c0304b, #f7768e); }
+
+/* Marks for bulk actions (Tab, Shift-click, Cmd+A). The column shows only
+   while something is marked. Not --zp-acc: Zen's accent can be too dark to
+   read on the panel. */
+#zl-pal .zp-mark { display: none; flex: none; width: 14px; justify-content: center; font-size: 11px; font-weight: 700; color: transparent; }
+#zl-pal[marking] .zp-mark { display: inline-flex; }
+.zl-clean .zp-row.marked { background: light-dark(rgba(0, 0, 0, .05), rgba(255, 255, 255, .06)); }
+#zl-pal.zl-clean .zp-row.marked .zp-mark { color: var(--zp-match); }
+.zl-clean .zp-marks { font-size: 12px; padding: 3px 8px; border-radius: 6px; background: var(--zp-hover); flex: none; }
+#zl-pal.zl-terminal .zp-row.marked .zp-mark,
+.zl-terminal .zp-marks { color: var(--zp-match); flex: none; }

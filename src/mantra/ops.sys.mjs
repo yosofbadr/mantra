@@ -81,6 +81,33 @@ export async function unloadTabs(win, tabs) {
   return valid.length;
 }
 
+// Pins them all, or unpins them all when every one is pinned already.
+export function togglePinTabs(win, tabs) {
+  const valid = tabs.filter(t => live(t) && !isEssential(t));
+  const unpin = valid.length && valid.every(t => t.pinned);
+  for (const tab of valid) {
+    if (unpin) win.gBrowser.unpinTab(tab);
+    else if (!tab.pinned) win.gBrowser.pinTab(tab);
+  }
+  return { count: valid.length, unpin };
+}
+
+// Mutes them all, or unmutes them all when every one is muted already.
+export function toggleMuteTabs(win, tabs) {
+  const valid = tabs.filter(live);
+  const unmute = valid.length && valid.every(t => t.muted);
+  for (const tab of valid) if (tab.muted === unmute) tab.toggleMuteAudio();
+  return { count: valid.length, unmute };
+}
+
+export function tabsToNewWindow(win, tabs) {
+  const valid = tabs.filter(t => live(t) && !t.hasAttribute("zen-glance-tab"));
+  if (!valid.length) return 0;
+  if (win.gBrowser.replaceTabsWithWindow) win.gBrowser.replaceTabsWithWindow(valid);
+  else win.gBrowser.replaceTabWithWindow(valid[0]);
+  return valid.length;
+}
+
 export function playingTabs(win) {
   return allTabs(win).filter(t => t.hasAttribute("soundplaying"));
 }
@@ -306,6 +333,25 @@ export async function folderToWorkspace(win, folder) {
 export function activeSplit(win) {
   const splitter = win.gZenViewSplitter;
   return splitter?.splitViewActive ? splitter._data?.[splitter.currentView] ?? null : null;
+}
+
+// Every tab that is in a split view, in any workspace.
+export function splitTabSet(win) {
+  const data = win.gZenViewSplitter?._data;
+  return new Set(Array.isArray(data) ? data.flatMap(d => d.tabs ?? []) : []);
+}
+
+// Up to 4 tabs side by side (Zen's limit), in a grid when more than 2.
+export function splitTabs(win, tabs) {
+  const valid = tabs.filter(t => live(t) && !t.hasAttribute("zen-glance-tab")).slice(0, 4);
+  if (valid.length < 2) return "Pick at least 2 tabs";
+  const splitter = win.gZenViewSplitter;
+  if (!splitter?.splitTabs) return "Split view is not available";
+  const ws = valid[0].getAttribute("zen-workspace-id");
+  const away = valid.filter(t => !isEssential(t) && t.getAttribute("zen-workspace-id") !== ws);
+  if (ws && away.length) win.gZenWorkspaces.moveTabsToWorkspace(away, ws);
+  splitter.splitTabs(valid, valid.length > 2 ? "grid" : "vsep", 0);
+  return null;
 }
 
 function splitTabsOf(win, tab) {

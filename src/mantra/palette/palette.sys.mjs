@@ -10,6 +10,8 @@
 import { match } from "./fuzzy.sys.mjs";
 import * as Usage from "./usage.sys.mjs";
 import * as Sources from "./sources.sys.mjs";
+import * as Filters from "./filters.sys.mjs";
+import * as Ops from "../ops.sys.mjs";
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -95,7 +97,7 @@ class Palette {
       const focused = this.#doc.commandDispatcher.focusedElement;
       this.#restoreFocus = !focused || focused.localName === "browser" ? null : focused;
     }
-    this.#views = [first ? { query: "", cursor: 0, key: null, ...first } : { root: true, scope, query: "", cursor: 0, key: null }];
+    this.#views = [first ? { query: "", cursor: 0, key: null, ...first } : { root: true, scope, query: "", cursor: 0, key: null, marked: new Map() }];
     this.#actions = null;
     this.#places = null;
     this.#placeBox();
@@ -150,9 +152,23 @@ class Palette {
     }
     if (key === "Enter") {
       if (this.#actions) this.#runAction(this.#actionList()[this.#actions.cursor]);
+      else if (this.#markedTabs().length && !meta) this.#openActions();
       else if (meta) this.#runSecondary();
       else this.#runPrimary();
       return true;
+    }
+    // Tab marks the row for a bulk action and moves on (Shift+Tab moves
+    // back). Cmd+A marks every tab in the results, or clears the marks.
+    if (view.marked && !this.#actions) {
+      if (key === "Tab") {
+        this.#toggleMark(this.#current());
+        this.#move(event.shiftKey ? -1 : 1);
+        return true;
+      }
+      if (meta && !event.shiftKey && key.toLowerCase() === "a") {
+        this.#markAll();
+        return true;
+      }
     }
     const down = key === "ArrowDown" || (ctrl && (key === "n" || key === "j")) || (key === "Tab" && !event.shiftKey);
     const up = key === "ArrowUp" || (ctrl && (key === "p" || key === "k")) || (key === "Tab" && event.shiftKey);
@@ -286,6 +302,9 @@ class Palette {
       view.query = "";
       this.#el.input.value = "";
       this.#queryChanged();
+    } else if (view.marked?.size) {
+      view.marked.clear();
+      this.#render();
     } else if (view.root && view.scope) {
       view.scope = null;
       this.#queryChanged();
@@ -575,6 +594,7 @@ class Palette {
   }
 
   #rootResults(query, scope, grouped) {
+    if ((!scope || scope === "@") && Filters.hasFilters(query)) return this.#filteredResults(query, grouped);
     if (!query.trim()) return { sections: this.#emptyResults(scope), empty: scope ? `No ${SCOPES[scope].name.toLowerCase()} yet.` : "" };
     const win = this.#win;
     const want = kind => !scope || { "@": ["tab"], ">": ["cmd", "ws"], "#": ["hist", "book"], "*": ["book"] }[scope].includes(kind);
@@ -635,6 +655,82 @@ class Palette {
     }
     if (web) sections.push({ title: "Web", items: [web] });
     return { sections, empty: "Nothing matches." };
+  }
+
+  // Tabs only, narrowed by filters (see filters.sys.mjs), then by the text.
+  // Every match is listed, so "mark all" and bulk actions see all of them.
+  #filteredResults(query, grouped) {
+    const win = this.#win;
+    const parsed = Filters.parse(query);
+    const entries = Sources.tabs(win).map(entry => ({ ...entry, url: Sources.tabUrl(entry.tab) }));
+    const ctx = { dupUrls: Filters.dupUrls(entries.map(e => e.url)), splitTabs: Ops.splitTabSet(win) };
+    const now = Date.now();
+    const scored = [];
+    for (const entry of entries) {
+      if (!Filters.matchesAll(parsed.filters, Filters.tabFacts(entry.tab, entry, ctx), now)) continue;
+      const item = this.#tabItem(entry);
+      if (!parsed.text) {
+        scored.push({ score: entry.tab.lastAccessed || 0, item });
+        continue;
+      }
+      const found = match(parsed.text, item.title, `${item.sub} ${item.acc}`);
+      if (found) scored.push({ score: found.score + this.#recency(entry.tab), item: { ...item, positions: found.positions } });
+    }
+    scored.sort((a, b) => b.score - a.score);
+    const sections = [];
+    const hints = this.#filterHints(parsed, entries);
+    if (hints.length) sections.push({ title: "Filters", items: hints });
+    const label = Filters.describe(parsed.filters);
+    sections.push({ title: label ? `Tabs · ${label} · ${scored.length}` : "Tabs", items: scored.map(x => x.item) });
+    const empty = parsed.errors.length ? parsed.errors.join(". ") : "No tab matches these filters.";
+    return { sections, empty, boxTitle: label ? `Tabs · ${label}` : "" };
+  }
+
+  // Completions for the filter being typed ("is:", "ws:wo", ...). Choosing
+  // one puts it in the query.
+  #filterHints({ partial }, entries) {
+    if (!partial) return [];
+    const win = this.#win;
+    const { key, value, neg } = partial;
+    const squash = text => text.toLowerCase().replace(/\s+/g, "");
+    let options = [];
+    if (key === "is") options = Object.entries(Filters.IS_VALUES).map(([v, sub]) => [v, sub]);
+    else if (key === "age") options = Object.entries(Filters.AGE_EXAMPLES);
+    else if (key === "ws") options = Sources.workspaces(win).map(ws => [squash(ws.name), ws.name]);
+    else if (key === "in") options = [["folder", "any folder"], ...Ops.folders(win).map(f => [squash(f.label || ""), Ops.folderPath(f)])];
+    else if (key === "site") {
+      const counts = new Map();
+      for (const { url } of entries) {
+        try {
+          const host = new URL(url).host.replace(/^www\./, "");
+          if (host) counts.set(host, (counts.get(host) ?? 0) + 1);
+        } catch {}
+      }
+      options = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([host, n]) => [host, `${n} tab${n === 1 ? "" : "s"}`]);
+    }
+    const typed = value.toLowerCase();
+    if (options.some(([v]) => v === typed)) return [];
+    return options
+      .filter(([v]) => v && v.startsWith(typed))
+      .slice(0, 12)
+      .map(([v, sub]) => {
+        const token = `${neg ? "-" : ""}${key}:${v}`;
+        return {
+          key: `filter:${token}`,
+          kind: "opt",
+          title: token,
+          sub,
+          glyph: "⌕",
+          actions: () => [A("Add filter", () => this.#setQuery(this.#view().query.replace(/\S*$/, `${token} `)), { hint: "↵", keep: true })],
+        };
+      });
+  }
+
+  #setQuery(text) {
+    this.#el.input.value = text;
+    this.#view().query = text;
+    this.#queryChanged();
+    this.#el.input.focus();
   }
 
   #computeResults() {
@@ -762,6 +858,117 @@ class Palette {
     this.#renderCursor();
   }
 
+  // Section: marks and bulk actions
+
+  #markedTabs() {
+    const marked = this.#view()?.marked;
+    if (!marked) return [];
+    for (const [key, tab] of marked) if (!tab.isConnected || tab.closing) marked.delete(key);
+    return [...marked.values()];
+  }
+
+  #toggleMark(item) {
+    const marked = this.#view().marked;
+    if (!marked || item?.kind !== "tab") return;
+    if (marked.has(item.key)) marked.delete(item.key);
+    else marked.set(item.key, item.tab);
+    this.#renderMarks();
+  }
+
+  #markAll() {
+    const marked = this.#view().marked;
+    const tabs = this.#results.flat.filter(item => item.kind === "tab");
+    if (tabs.length && tabs.every(item => marked.has(item.key))) marked.clear();
+    else for (const item of tabs) marked.set(item.key, item.tab);
+    this.#renderMarks();
+  }
+
+  #clearMarks() {
+    this.#view()?.marked?.clear();
+  }
+
+  #renderMarks() {
+    const view = this.#view();
+    const count = this.#markedTabs().length;
+    this.#el.root.toggleAttribute("marking", count > 0);
+    this.#el.marks.hidden = !count;
+    this.#el.marks.textContent = count ? `${count} marked` : "";
+    this.#el.list.querySelectorAll(".zp-row").forEach(row => {
+      const item = this.#results.flat[Number(row.dataset.index)];
+      row.classList.toggle("marked", !!item && view.marked?.has(item.key));
+    });
+    this.#renderFoot(this.#current());
+  }
+
+  #bulkItem(tabs) {
+    const n = tabs.length;
+    const many = (word, count = n) => `${count} ${word}${count === 1 ? "" : "s"}`;
+    const win = this.#win;
+    const done = text => {
+      this.#clearMarks();
+      if (text) this.#host.toast(text);
+    };
+    return {
+      key: "bulk",
+      kind: "do",
+      title: `${many("marked tab")}`,
+      actions: () => {
+        const list = [];
+        const reopen = this.#host.chordFor("tab.reopen");
+        list.push(A(`Close ${many("tab")}`, () => {
+          const count = Ops.closeTabs(win, tabs);
+          done(`Closed ${many("tab", count)}.${count > 1 && reopen ? ` ${reopen.join(" ")} reopens them.` : ""}`);
+        }, { hint: "↵", keep: true, danger: true }));
+        if (Sources.workspaces(win).length > 1) {
+          list.push(A(`Move ${many("tab")} to workspace…`, () => this.#pushView(this.#stepView({
+            type: "pick",
+            crumb: `Move ${many("tab")}`,
+            placeholder: "Pick a workspace…",
+            items: () => Sources.workspaces(win).map(ws => ({
+              key: `ws:${ws.id}`, kind: "ws", title: ws.name, glyph: ws.icon && !ws.icon.includes(":") ? ws.icon : "◫",
+              acc: ws.active ? "current" : "", ws,
+              run: async () => done(`Moved ${many("tab", await Ops.moveTabsToWorkspace(win, tabs, ws.id))} to ${ws.name}`),
+            })),
+          })), { flow: true }));
+        }
+        const folders = Ops.folders(win);
+        if (folders.length) {
+          list.push(A(`Add ${many("tab")} to folder…`, () => this.#pushView(this.#stepView({
+            type: "pick",
+            crumb: `Add ${many("tab")} to folder`,
+            placeholder: "Pick a folder…",
+            items: () => Ops.folders(win).map(folder => ({
+              key: `folder:${Ops.folderPath(folder)}`, title: Ops.folderPath(folder), glyph: "▸",
+              run: () => done(`Added ${many("tab", Ops.addToFolder(win, tabs, folder))} to ${folder.label}`),
+            })),
+          })), { flow: true }));
+        }
+        list.push(A(`New folder with ${many("tab")}`, () => done(Ops.newFolder(win, tabs) ? "" : "Couldn't make a folder")));
+        if (n >= 2) {
+          list.push(A(n > 4 ? "Open the first 4 in split view" : `Open ${n} in split view`, () => done(Ops.splitTabs(win, tabs)), { hint: "⌘↵" }));
+        }
+        const allPinned = tabs.every(t => t.pinned);
+        list.push(A(`${allPinned ? "Unpin" : "Pin"} ${many("tab")}`, () => (Ops.togglePinTabs(win, tabs), done()), { keep: true }));
+        const allMuted = tabs.every(t => t.muted);
+        list.push(A(`${allMuted ? "Unmute" : "Mute"} ${many("tab")}`, () => (Ops.toggleMuteTabs(win, tabs), done()), { keep: true }));
+        list.push(A(`Unload ${many("tab")}`, async () => {
+          await Ops.unloadTabs(win, tabs);
+          done(`Unloaded ${many("tab")}`);
+        }, { keep: true }));
+        list.push(A(`Move ${many("tab")} to a new window`, () => done(Ops.tabsToNewWindow(win, tabs) ? "" : "Couldn't move them")));
+        if (win.PlacesCommandHook?.bookmarkTabs) {
+          list.push(A(`Bookmark ${many("tab")}…`, () => (win.PlacesCommandHook.bookmarkTabs(tabs), done())));
+        }
+        list.push(
+          A(`Copy ${many("URL")}`, () => (this.#copy(tabs.map(Sources.tabUrl).join("\n")), done())),
+          A("Copy as a Markdown list", () => (this.#copy(tabs.map(t => `- [${t.label}](${Sources.tabUrl(t)})`).join("\n")), done())),
+          A("Clear marks", () => done(), { keep: true }),
+        );
+        return list;
+      },
+    };
+  }
+
   // Section: actions panel
 
   #toggleActions() {
@@ -770,7 +977,8 @@ class Palette {
   }
 
   #openActions() {
-    const item = this.#current();
+    const marked = this.#markedTabs();
+    const item = marked.length ? this.#bulkItem(marked) : this.#current();
     if (!item) return;
     this.#actions = { item, list: item.actions(), query: "", cursor: 0 };
     this.#el.actsInput.value = "";
@@ -819,7 +1027,9 @@ class Palette {
     input.setAttribute("spellcheck", "false");
     input.setAttribute("autocomplete", "off");
     const count = m("span", "zp-count");
-    head.append(crumbs, scope, input, count);
+    const marks = m("span", "zp-marks");
+    marks.hidden = true;
+    head.append(crumbs, scope, input, marks, count);
     const body = m("div", "zp-body");
     const listBox = m("div", "zp-listbox");
     const list = m("div", "zp-list");
@@ -841,7 +1051,7 @@ class Palette {
     box.append(head, body, foot);
     root.append(back, box);
     this.#doc.documentElement.appendChild(root);
-    this.#el = { root, box, head, crumbs, scope, input, count, listBox, list, prevBox, prev, acts, actsTitle, actsList, actsInput, foot };
+    this.#el = { root, box, head, crumbs, scope, input, count, marks, listBox, list, prevBox, prev, acts, actsTitle, actsList, actsInput, foot };
 
     input.addEventListener("input", () => this.#onInput());
     actsInput.addEventListener("input", () => {
@@ -868,6 +1078,12 @@ class Palette {
       const row = event.target.closest?.(".zp-row");
       if (!row) return;
       this.#view().cursor = Number(row.dataset.index);
+      const item = this.#results.flat[this.#view().cursor];
+      if (this.#view().marked && item?.kind === "tab" && (event.shiftKey || this.#markedTabs().length)) {
+        this.#toggleMark(item);
+        this.#renderCursor(false);
+        return;
+      }
       if (event.metaKey) this.#runSecondary();
       else this.#runPrimary();
     });
@@ -919,7 +1135,7 @@ class Palette {
     // A step opened straight from a chord is the only view, so check root.
     el.head.dataset.title = this.#view().root ? "Find" : "Step";
     el.count.textContent = theme === "terminal" && view.query ? `${this.#results.flat.length}` : "";
-    el.listBox.dataset.title = view.scope ? SCOPES[view.scope].name : "Results";
+    el.listBox.dataset.title = this.#results.boxTitle || (view.scope ? SCOPES[view.scope].name : "Results");
 
     el.list.replaceChildren();
     let index = 0;
@@ -933,6 +1149,7 @@ class Palette {
     }
     this.#renderCursor();
     this.#renderActions();
+    this.#renderMarks();
   }
 
   #row(item, index) {
@@ -941,6 +1158,10 @@ class Palette {
     if (item.kind === "tab" && item.tab === this.#win.gBrowser.selectedTab) row.classList.add("zp-current");
     if (item.danger) row.classList.add("danger");
     const kind = this.#make("span", `zp-kind k-${item.kind}`, KIND_LABEL[item.kind] ?? item.kind);
+    if (this.#view().marked) {
+      row.appendChild(this.#make("span", "zp-mark", item.kind === "tab" ? "✓" : ""));
+      if (this.#view().marked.has(item.key)) row.classList.add("marked");
+    }
     row.append(kind, this.#icon(item, "zp-icon"), this.#marked(item.title, item.positions, "zp-title"));
     if (item.sub) row.appendChild(this.#make("span", "zp-sub", item.sub));
     const acc = this.#make("span", "zp-acc");
@@ -1032,9 +1253,14 @@ class Palette {
     const foot = this.#el.foot;
     foot.replaceChildren();
     const m = (tag, cls, text) => this.#make(tag, cls, text);
+    const marked = this.#markedTabs().length;
     const list = item ? item.actions() : [];
-    const primary = list[0]?.label;
-    const secondary = list.find(a => a.hint === "⌘↵")?.label;
+    let primary = list[0]?.label;
+    let secondary = list.find(a => a.hint === "⌘↵")?.label;
+    if (marked) {
+      primary = `Actions for ${marked} marked`;
+      secondary = null;
+    }
     if (this.#host.theme() === "terminal") {
       const hint = (keys, text) => {
         const span = m("span");
@@ -1046,8 +1272,12 @@ class Palette {
       hint("⌘K", "actions");
       hint("esc", "back");
       hint("⌃n ⌃p", "move");
-      // Scope prefixes only work in the main search, not inside a step.
-      if (this.#view().root) hint("@ > # *", "tabs cmds hist bkm");
+      // Marks and scope prefixes only work in the main search.
+      if (this.#view().root) {
+        hint("⇥", "mark");
+        hint("@ > # *", "tabs cmds hist bkm");
+        hint("is: ws: site: age: in:", "filter");
+      }
       return;
     }
     foot.appendChild(m("span", "zp-brand", "Mantra"));
