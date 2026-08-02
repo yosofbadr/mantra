@@ -66,10 +66,28 @@
 
   let lastCommand = null;
 
+  // Steps inside the palette for commands that ask something.
+  // See Palette#stepView for the spec of each.
+  function step(type, spec) {
+    endChord();
+    clearSpace();
+    getPalette().step({ ...spec, type });
+  }
+
   const helpers = {
     toggleSidebar,
     openZenCommands,
     openPalette,
+    toast: text => toast(text),
+    // "⌘. b u" style text for a command's chord, or "" if it has none.
+    keysFor(id) {
+      return paletteHost.chordFor(id)?.join(" ") ?? "";
+    },
+    ui: {
+      pick: spec => step("pick", spec),
+      ask: spec => step("ask", spec),
+      confirm: spec => step("confirm", spec),
+    },
     repeat() {
       if (lastCommand) runCommand(lastCommand);
       else toast("Nothing to repeat yet");
@@ -159,7 +177,21 @@
     buildTree();
   }
 
+  // command.when: () => bool says whether it applies right now.
+  function available(command) {
+    if (!command.when) return true;
+    try {
+      return !!command.when();
+    } catch {
+      return false;
+    }
+  }
+
   function runCommand(command) {
+    if (!available(command)) {
+      toast(`${command.label}: not available here`);
+      return;
+    }
     if (command.id !== "repeat") lastCommand = command;
     try {
       const result = command.run();
@@ -211,6 +243,7 @@
       return [lead, ...parts.map(k => KEY_NAMES[k] ?? k)];
     },
     runCommand: command => runCommand(command),
+    available,
     zenActions,
     runZenAction(action) {
       if (typeof action.command === "function") action.command(window);
@@ -513,9 +546,14 @@
   };
 
   window.mantra = Object.freeze({
+    // A legacy name above, or any command id ("tab.sort").
     run(name) {
       const fn = Object.hasOwn(LEGACY, name) ? LEGACY[name] : null;
-      if (!fn) return;
+      if (!fn) {
+        const command = commands.get(name);
+        if (command) runCommand(command);
+        return;
+      }
       try {
         fn();
       } catch (error) {
@@ -524,6 +562,8 @@
     },
     startChord,
     chordKey,
+    // Ids of commands that apply right now (for tests and scripts).
+    available: () => [...commands.values()].filter(available).map(c => c.id),
     get chordActive() {
       return !!chord;
     },

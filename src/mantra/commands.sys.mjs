@@ -3,6 +3,9 @@
 // Default chords are in DEFAULT_KEYS. The config file can add or remove them.
 // No network code.
 
+import * as Ops from "./ops.sys.mjs";
+import * as Sources from "./palette/sources.sys.mjs";
+
 // Chord prefix -> group name shown in the chord menu.
 export const GROUPS = Object.freeze({
   b: "Tabs",
@@ -11,6 +14,7 @@ export const GROUPS = Object.freeze({
   u: "View and settings",
   w: "Split view",
   y: "Copy",
+  z: "Folders",
   Tab: "Workspaces",
 });
 
@@ -31,6 +35,23 @@ export const DEFAULT_KEYS = Object.freeze({
   "b c": "tab.duplicate",
   "b p": "tab.pin",
   "b m": "tab.mute",
+  "b M": "tab.muteOthers",
+  "b a": "tab.playing",
+  "b e": "tab.essential",
+  "b R": "tab.rename",
+  "b i": "tab.icon",
+  "b z": "tab.unload",
+  "b Z": "tab.unloadOthers",
+  "b x": "tab.dedup",
+  "b s": "tab.sort",
+  "b g": "tab.groupBySite",
+  "b w": "tab.toWorkspace",
+  "b W": "tab.toWindow",
+  "b k": "tab.moveUp",
+  "b j": "tab.moveDown",
+  "b K": "tab.moveTop",
+  "b J": "tab.moveBottom",
+  "b b": "tab.bookmark",
 
   "f f": "find.all",
   "f u": "find.url",
@@ -38,10 +59,20 @@ export const DEFAULT_KEYS = Object.freeze({
   "f t": "find.tabs",
   "f b": "find.bookmarks",
   "f h": "find.history",
+  "f a": "tab.playing",
 
   "Tab ]": "ws.next",
   "Tab [": "ws.previous",
   "Tab n": "ws.new",
+  "Tab N": "ws.newNamed",
+  "Tab s": "ws.switch",
+  "Tab r": "ws.rename",
+  "Tab i": "ws.icon",
+  "Tab d": "ws.delete",
+  "Tab h": "ws.moveEarlier",
+  "Tab l": "ws.moveLater",
+  "Tab z": "ws.unload",
+  "Tab Z": "ws.unloadOthers",
   "Tab 1": "ws.1", "Tab 2": "ws.2", "Tab 3": "ws.3", "Tab 4": "ws.4", "Tab 5": "ws.5",
   "Tab 6": "ws.6", "Tab 7": "ws.7", "Tab 8": "ws.8", "Tab 9": "ws.9",
 
@@ -50,9 +81,35 @@ export const DEFAULT_KEYS = Object.freeze({
   "w g": "split.grid",
   "w n": "split.empty",
   "w d": "split.off",
+  "w w": "split.withTab",
+  "w r": "split.rotate",
+  "w f": "split.flip",
+  "w =": "split.even",
+  "w x": "split.leave",
+
+  "z n": "folder.new",
+  "z a": "folder.add",
+  "z x": "folder.remove",
+  "z r": "folder.rename",
+  "z i": "folder.icon",
+  "z s": "folder.subfolder",
+  "z z": "folder.unload",
+  "z u": "folder.unpack",
+  "z d": "folder.delete",
+  "z w": "folder.toWorkspace",
+  "z W": "folder.convert",
+  "z M": "folder.collapseAll",
+  "z R": "folder.expandAll",
 
   "u s": "ui.sidebarSide",
   "u c": "ui.compact",
+  "u e": "ui.sidebarExpand",
+  "u f": "ui.fullscreen",
+  "u m": "page.reader",
+  "u p": "page.pip",
+  "u =": "page.zoomIn",
+  "u -": "page.zoomOut",
+  "u 0": "page.zoomReset",
   "u t": "ui.themePicker",
   "u v": "mantra.vim",
   "u T": "mantra.theme",
@@ -75,16 +132,91 @@ function copy(win, text) {
   Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(text);
 }
 
+function plural(n, word) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
 // helpers comes from mantra.uc.js: toggleSidebar, openZenCommands,
-// openPalette, repeat, toggleVim, toggleTheme, openConfig, reloadConfig.
+// openPalette, repeat, toggleVim, toggleTheme, openConfig, reloadConfig,
+// toast, keysFor and ui (pick, ask, confirm steps in the palette).
 export function buildCommands(win, helpers) {
   const { gBrowser } = win;
+  const { ui, toast } = helpers;
   const tab = () => gBrowser.selectedTab;
+  const listTab = () => Ops.currentTab(win);
   // extra: { zen: "<command id>" } when it runs a Zen command, so the
   // palette doesn't list Zen's own entry for it twice. { hidden: true }
   // keeps it out of the palette (commands that open the palette).
+  // { when: () => bool } hides it when it doesn't apply. { flow: true }
+  // when it may ask something in the palette.
   const C = (id, label, group, run, extra = {}) => ({ id, label, group, run, ...extra });
-  const D = (id, label, group, zen) => C(id, label, group, () => doCommand(win, zen), { zen });
+  const D = (id, label, group, zen, extra = {}) => C(id, label, group, () => doCommand(win, zen), { zen, ...extra });
+  const has = id => () => !!win.document.getElementById(id);
+
+  const workspacesOn = () => Ops.workspaceList(win).length > 0;
+  const foldersOn = () => !!win.gZenFolders && workspacesOn();
+  const hasFolders = () => foldersOn() && Ops.folders(win).length > 0;
+
+  const reopenHint = () => {
+    const keys = helpers.keysFor("tab.reopen");
+    return keys ? ` ${keys} reopens them.` : "";
+  };
+  const closed = n => toast(n > 1 ? `Closed ${plural(n, "tab")}.${reopenHint()}` : n ? "Closed 1 tab" : "No tabs to close");
+
+  // Closes a set of tabs, asking first (with the list) when it is more than one.
+  const closeSome = (crumb, getTabs) => () => {
+    const tabs = getTabs();
+    if (tabs.length <= 1) return closed(Ops.closeTabs(win, tabs));
+    ui.confirm({
+      crumb,
+      label: t => `Close ${plural(t.length, "tab")}`,
+      detail: "Reopen closed tab brings them all back",
+      tabs,
+      run: t => closed(Ops.closeTabs(win, t)),
+    });
+  };
+
+  // Rows for workspace pickers.
+  const workspaceRows = ({ skipActive = false, run, flow = false }) => {
+    const zw = win.gZenWorkspaces;
+    return Ops.workspaceList(win)
+      .filter(ws => !skipActive || ws.uuid !== zw.activeWorkspace)
+      .map(ws => ({
+        key: `ws:${ws.uuid}`,
+        title: ws.name || "Workspace",
+        sub: plural(Ops.tabsInWorkspace(win, ws.uuid).length, "tab"),
+        glyph: ws.icon && !ws.icon.includes(":") ? ws.icon : "◫",
+        icon: ws.icon?.includes(":") ? ws.icon : undefined,
+        acc: ws.uuid === zw.activeWorkspace ? "current" : "",
+        kind: "ws",
+        // Fills the preview pane (tab count, current workspace).
+        ws: { id: ws.uuid, name: ws.name || "Workspace", active: ws.uuid === zw.activeWorkspace },
+        flow,
+        run: () => run(ws),
+      }));
+  };
+
+  const folderRows = ({ skip = null, run, flow = false }) =>
+    Ops.folders(win)
+      .filter(f => f !== skip)
+      .map(f => ({
+        key: `folder:${f.id}`,
+        title: Ops.folderPath(f),
+        sub: plural(Ops.folderTabs(f).length, "tab"),
+        glyph: f.collapsed ? "▸" : "▾",
+        acc: f.contains(listTab()) ? "has this tab" : "",
+        flow,
+        run: () => run(f),
+      }));
+
+  // "Pick a folder, then do something", as one command.
+  const folderStep = (crumb, run, { flow = false, skip = null } = {}) => () =>
+    ui.pick({ crumb, placeholder: "Pick a folder…", empty: "No folders in this workspace.", items: () => folderRows({ run, flow, skip: skip?.() }) });
+
+  const moveToWorkspace = (tabs, ws) => {
+    Ops.moveTabsToWorkspace(win, tabs, ws.uuid);
+    toast(`Moved to ${ws.name}`);
+  };
 
   const list = [
     C("find.all", "Open palette", "Find", () => helpers.openPalette(null), { hidden: true }),
@@ -95,22 +227,74 @@ export function buildCommands(win, helpers) {
     C("find.url", "Open URL or search", "Find", () => {
       if (!doCommand(win, "Browser:OpenLocation")) win.gURLBar.select();
     }),
+    D("find.inPage", "Find in page", "Find", "cmd_find"),
     C("zen.commands", "Zen commands", "Find", () => helpers.openZenCommands()),
     C("repeat", "Repeat last command", "Other", () => helpers.repeat()),
 
+    // Tabs
     C("tab.close", "Close tab", "Tabs", () => gBrowser.removeTab(tab(), { animate: true })),
-    C("tab.closeOthers", "Close other tabs", "Tabs", () => gBrowser.removeAllTabsBut(tab())),
-    C("tab.closeLeft", "Close tabs above", "Tabs", () => gBrowser.removeTabsToTheStartFrom(tab())),
-    C("tab.closeRight", "Close tabs below", "Tabs", () => gBrowser.removeTabsToTheEndFrom(tab())),
+    C("tab.closeOthers", "Close other tabs", "Tabs", closeSome("Close other tabs", () => Ops.otherTabs(win)), { flow: true }),
+    C("tab.closeLeft", "Close tabs above", "Tabs", closeSome("Close tabs above", () => Ops.tabsBeside(win, "above")), { flow: true }),
+    C("tab.closeRight", "Close tabs below", "Tabs", closeSome("Close tabs below", () => Ops.tabsBeside(win, "below")), { flow: true }),
+    D("tab.closeUnpinned", "Close all unpinned tabs", "Tabs", "cmd_zenCloseUnpinnedTabs"),
+    C("tab.dedup", "Close duplicate tabs", "Tabs", () => {
+      const dups = Ops.duplicateTabs(win);
+      if (!dups.length) return toast("No page is open twice");
+      ui.confirm({
+        crumb: "Close duplicate tabs",
+        label: t => `Close ${plural(t.length, "duplicate tab")}`,
+        detail: "Keeps the current, pinned or most recently used copy",
+        tabs: dups.map(d => d.tab),
+        run: t => closed(Ops.closeTabs(win, t)),
+      });
+    }, { flow: true }),
     C("tab.reopen", "Reopen closed tab", "Tabs", () => {
       if (!doCommand(win, "History:UndoCloseTab")) win.undoCloseTab();
     }),
     D("tab.new", "New tab", "Tabs", "cmd_newNavigatorTab"),
     C("tab.duplicate", "Duplicate tab", "Tabs", () => {
-      gBrowser.selectedTab = gBrowser.duplicateTab(tab());
+      const source = listTab();
+      gBrowser.selectedTab = gBrowser.duplicateTab(source, true, { tabIndex: source._tPos + 1 });
     }),
     D("tab.pin", "Pin or unpin tab", "Tabs", "cmd_zenTogglePinTab"),
+    C("tab.essential", "Add to or remove from Essentials", "Tabs", () => {
+      const t = listTab();
+      const pm = win.gZenPinnedTabManager;
+      if (t.hasAttribute("zen-essential")) pm.removeEssentials(t);
+      else if (pm.canEssentialBeAdded(t)) pm.addToEssentials(t);
+      else toast("Essentials are full");
+    }, { when: () => !!win.gZenPinnedTabManager && !gBrowser.isTabGroup?.(listTab().group) }),
+    C("tab.rename", "Rename tab", "Tabs", () => win.setTimeout(() => Ops.tabMenuCommand(win, "context_zen-edit-tab-title"), 50),
+      { when: has("context_zen-edit-tab-title") }),
+    C("tab.icon", "Change tab icon", "Tabs", () => win.setTimeout(() => Ops.tabMenuCommand(win, "context_zen-edit-tab-icon"), 50),
+      { when: has("context_zen-edit-tab-icon") }),
+    C("tab.resetPinned", "Reset pinned tab to its saved page", "Tabs", () => win.gZenPinnedTabManager.resetPinnedTab(listTab()),
+      { when: () => !!win.gZenPinnedTabManager && listTab().pinned }),
+    C("tab.replacePinnedUrl", "Save current page as the pinned tab's page", "Tabs",
+      () => win.gZenPinnedTabManager.replacePinnedUrlWithCurrent(listTab()),
+      { when: () => !!win.gZenPinnedTabManager && listTab().pinned }),
+    D("tab.editPinnedUrl", "Edit pinned tab's page", "Tabs", "cmd_zenEditPinnedUrl", { when: () => listTab().pinned }),
     C("tab.mute", "Mute or unmute tab", "Tabs", () => tab().toggleMuteAudio()),
+    C("tab.muteOthers", "Mute other tabs playing sound", "Tabs", () => {
+      const n = Ops.muteOthers(win);
+      toast(n ? `Muted ${plural(n, "tab")}` : "No other tab is playing sound");
+    }),
+    C("tab.playing", "Go to tab playing sound", "Tabs", () => {
+      const playing = Ops.playingTabs(win);
+      if (!playing.length) return toast("No tab is playing sound");
+      if (playing.length === 1) return Sources.switchToTab(win, playing[0]);
+      ui.pick({ crumb: "Playing sound", placeholder: "Pick a tab…", items: () => Ops.playingTabs(win).map(t => ({ tab: t })) });
+    }, { flow: true }),
+    C("tab.unload", "Unload tab to save memory", "Tabs", () => Ops.unloadTabs(win, [listTab()])),
+    C("tab.unloadOthers", "Unload other tabs in this workspace", "Tabs", async () => {
+      const current = listTab();
+      const n = await Ops.unloadTabs(win, Ops.visibleTabs(win).filter(t => t !== current && !t.hasAttribute("zen-essential")));
+      toast(n ? `Unloaded ${plural(n, "tab")}` : "Nothing to unload");
+    }),
+    D("tab.reload", "Reload tab", "Tabs", "Browser:Reload"),
+    D("tab.reloadHard", "Reload tab without cache", "Tabs", "Browser:ReloadSkipCache"),
+    C("tab.bookmark", "Bookmark tab", "Tabs", () => win.PlacesCommandHook.bookmarkPage()),
+    D("tab.bookmarkAll", "Bookmark all tabs", "Tabs", "Browser:BookmarkAllTabs"),
     C("tab.last", "Last used tab", "Tabs", () => {
       const current = tab();
       const last = [...gBrowser.tabs]
@@ -118,20 +302,218 @@ export function buildCommands(win, helpers) {
         .sort((a, b) => b.lastAccessed - a.lastAccessed)[0];
       if (last) gBrowser.selectedTab = last;
     }),
+    D("tab.next", "Next tab", "Tabs", "Browser:NextTab"),
+    D("tab.previous", "Previous tab", "Tabs", "Browser:PrevTab"),
+    C("tab.first", "Go to first tab", "Tabs", () => {
+      const tabs = Ops.visibleTabs(win);
+      if (tabs.length) gBrowser.selectedTab = tabs.find(t => !t.pinned && !t.hasAttribute("zen-essential")) ?? tabs[0];
+    }),
+    C("tab.lastInList", "Go to last tab", "Tabs", () => {
+      const tabs = Ops.visibleTabs(win);
+      if (tabs.length) gBrowser.selectedTab = tabs.at(-1);
+    }),
+    C("tab.moveUp", "Move tab up", "Tabs", () => gBrowser.moveTabBackward()),
+    C("tab.moveDown", "Move tab down", "Tabs", () => gBrowser.moveTabForward()),
+    C("tab.moveTop", "Move tab to the top", "Tabs", () => Ops.moveTabToEnd(win, "top")),
+    C("tab.moveBottom", "Move tab to the bottom", "Tabs", () => Ops.moveTabToEnd(win, "bottom")),
+    C("tab.toWorkspace", "Move tab to workspace…", "Tabs", () => {
+      const t = listTab();
+      ui.pick({
+        crumb: `Move "${(t.label || "tab").slice(0, 24)}"`,
+        placeholder: "Pick a workspace…",
+        empty: "No other workspace.",
+        items: () => workspaceRows({ skipActive: true, run: ws => moveToWorkspace([t], ws) }),
+      });
+    }, { flow: true, when: () => Ops.workspaceList(win).length > 1 && !listTab().hasAttribute("zen-essential") }),
+    C("tab.toWindow", "Move tab to a new window", "Tabs", () => gBrowser.replaceTabWithWindow(listTab())),
+    C("tab.sort", "Sort tabs…", "Tabs", () => {
+      ui.pick({
+        crumb: "Sort tabs",
+        placeholder: "Sort unpinned tabs in this workspace…",
+        items: () => Object.entries(Ops.SORTS).map(([key, sort]) => ({
+          key: `sort:${key}`,
+          title: sort.label,
+          glyph: "↕",
+          run: () => {
+            const n = Ops.sortTabs(win, key);
+            toast(n ? `Sorted ${plural(n, "tab")}` : "Nothing to sort");
+          },
+        })),
+      });
+    }, { flow: true }),
+    C("tab.groupBySite", "Put tabs from the same site into folders", "Tabs", () => {
+      const n = Ops.groupBySite(win);
+      toast(n ? `Made ${plural(n, "folder")}` : "No site has two unpinned tabs");
+    }, { when: foldersOn }),
 
+    // Workspaces
     D("ws.next", "Next workspace", "Workspaces", "cmd_zenWorkspaceForward"),
     D("ws.previous", "Previous workspace", "Workspaces", "cmd_zenWorkspaceBackward"),
     D("ws.new", "New workspace", "Workspaces", "cmd_zenOpenWorkspaceCreation"),
+    C("ws.newNamed", "New workspace with a name…", "Workspaces", () => {
+      ui.ask({
+        crumb: "New workspace",
+        placeholder: "Workspace name…",
+        hint: "Type a name, then press Enter",
+        label: name => `Create workspace "${name}"`,
+        submit: name => Ops.createWorkspace(win, name),
+      });
+    }, { flow: true, when: workspacesOn }),
+    C("ws.switch", "Switch workspace…", "Workspaces", () => {
+      ui.pick({
+        crumb: "Switch workspace",
+        placeholder: "Pick a workspace…",
+        items: () => workspaceRows({ run: ws => win.gZenWorkspaces.changeWorkspaceWithID(ws.uuid) }),
+      });
+    }, { flow: true, when: workspacesOn }),
+    C("ws.rename", "Rename workspace…", "Workspaces", () => {
+      const zw = win.gZenWorkspaces;
+      const ask = ws => ui.ask({
+        crumb: `Rename "${ws.name}"`,
+        value: ws.name,
+        placeholder: "New name…",
+        label: name => `Rename to "${name}"`,
+        submit: name => Ops.renameWorkspace(win, ws.uuid, name),
+      });
+      const current = Ops.workspaceList(win).find(ws => ws.uuid === zw.activeWorkspace);
+      if (current) ask(current);
+    }, { flow: true, when: workspacesOn }),
+    D("ws.icon", "Change workspace icon", "Workspaces", "cmd_zenChangeWorkspaceIcon", { when: workspacesOn }),
+    C("ws.delete", "Delete workspace…", "Workspaces", () => {
+      const zw = win.gZenWorkspaces;
+      ui.pick({
+        crumb: "Delete workspace",
+        placeholder: "Pick a workspace to delete…",
+        // The current one goes last, so Enter doesn't pick it by accident.
+        items: () => {
+          const rows = workspaceRows({ flow: true, run: ws => {
+            const tabs = Ops.tabsInWorkspace(win, ws.uuid);
+            ui.confirm({
+              crumb: `Delete "${ws.name}"`,
+              label: () => `Delete "${ws.name}" and close its ${plural(tabs.length, "tab")}`,
+              detail: "Zen closes the workspace's tabs too",
+              run: async () => {
+                const ok = await Ops.deleteWorkspace(win, ws.uuid);
+                toast(ok ? `Deleted ${ws.name}` : `Couldn't delete ${ws.name}`);
+              },
+            });
+          } });
+          return [...rows.filter(r => !r.acc), ...rows.filter(r => r.acc)];
+        },
+      });
+    }, { flow: true, when: () => Ops.workspaceList(win).length > 1 }),
+    C("ws.moveEarlier", "Move workspace earlier in the list", "Workspaces", () => Ops.shiftWorkspace(win, -1), { when: () => Ops.workspaceList(win).length > 1 }),
+    C("ws.moveLater", "Move workspace later in the list", "Workspaces", () => Ops.shiftWorkspace(win, 1), { when: () => Ops.workspaceList(win).length > 1 }),
+    D("ws.unload", "Unload this workspace's tabs", "Workspaces", "cmd_zenUnloadWorkspace", { when: workspacesOn }),
+    D("ws.unloadOthers", "Unload all other workspaces", "Workspaces", "cmd_zenUnloadAllOtherWorkspace", { when: () => Ops.workspaceList(win).length > 1 }),
+    D("ws.manage", "Manage workspaces", "Workspaces", "cmd_zenManageWorkspaces", { when: workspacesOn }),
 
+    // Folders
+    C("folder.new", "New folder with this tab", "Folders", () => Ops.newFolder(win, [listTab()]),
+      { when: () => foldersOn() && !listTab().hasAttribute("zen-essential") }),
+    C("folder.add", "Add tab to folder…", "Folders", folderStep("Add to folder", f => {
+      Ops.addToFolder(win, [listTab()], f);
+      toast(`Added to ${f.label}`);
+    }, { skip: () => listTab().group }), { flow: true, when: () => hasFolders() && !listTab().hasAttribute("zen-essential") }),
+    C("folder.remove", "Take tab out of its folder", "Folders", () => {
+      const t = listTab();
+      if (gBrowser.ungroupTab) gBrowser.ungroupTab(t);
+      else t.group.removeTab(t);
+    }, { when: () => !!listTab().group?.isZenFolder }),
+    C("folder.rename", "Rename folder…", "Folders", folderStep("Rename folder", f => ui.ask({
+      crumb: `Rename "${f.label}"`,
+      value: f.label,
+      placeholder: "New name…",
+      label: name => `Rename to "${name}"`,
+      submit: name => (f.name = name),
+    }), { flow: true }), { flow: true, when: hasFolders }),
+    C("folder.icon", "Change folder icon…", "Folders", folderStep("Folder icon", f => win.setTimeout(() => win.gZenFolders.changeFolderUserIcon(f), 50)),
+      { flow: true, when: hasFolders }),
+    C("folder.subfolder", "New subfolder in…", "Folders", folderStep("New subfolder", f => win.setTimeout(() => f.createSubfolder(), 50)),
+      { flow: true, when: hasFolders }),
+    C("folder.unload", "Unload a folder's tabs…", "Folders", folderStep("Unload folder", f => f.unloadAllTabs(new win.CustomEvent("MantraUnloadFolder"))),
+      { flow: true, when: hasFolders }),
+    C("folder.unpack", "Unpack folder, keep its tabs…", "Folders", folderStep("Unpack folder", f => f.unpackTabs()),
+      { flow: true, when: hasFolders }),
+    C("folder.delete", "Delete folder…", "Folders", folderStep("Delete folder", f => ui.pick({
+      crumb: `Delete "${f.label}"`,
+      placeholder: "What happens to its tabs?",
+      filter: false,
+      items: () => [
+        { key: "keep", title: "Delete folder, keep its tabs", glyph: "▭", run: () => f.unpackTabs() },
+        { key: "close", title: `Delete folder and close its ${plural(Ops.folderTabs(f).length, "tab")}`, glyph: "!", danger: true, run: () => f.delete() },
+      ],
+    }), { flow: true }), { flow: true, when: hasFolders }),
+    C("folder.toWorkspace", "Move folder to workspace…", "Folders", folderStep("Move folder", f => ui.pick({
+      crumb: `Move "${f.label}"`,
+      placeholder: "Pick a workspace…",
+      empty: "No other workspace.",
+      items: () => workspaceRows({ skipActive: true, run: ws => {
+        win.gZenFolders.changeFolderToSpace(f, ws.uuid);
+        toast(`Moved to ${ws.name}`);
+      } }),
+    }), { flow: true }), { flow: true, when: () => hasFolders() && Ops.workspaceList(win).length > 1 }),
+    C("folder.convert", "Turn folder into a workspace…", "Folders", folderStep("Folder to workspace", f => Ops.folderToWorkspace(win, f)),
+      { flow: true, when: hasFolders }),
+    C("folder.collapseAll", "Collapse all folders", "Folders", () => win.gZenFolders.collapseAllFolders(), { when: hasFolders }),
+    C("folder.expandAll", "Expand all folders", "Folders", () => win.gZenFolders.expandAllFolders(), { when: hasFolders }),
+
+    // Split view
     D("split.vertical", "Split selected tabs side by side", "Split view", "cmd_zenSplitViewVertical"),
     D("split.horizontal", "Split selected tabs top and bottom", "Split view", "cmd_zenSplitViewHorizontal"),
     D("split.grid", "Split selected tabs in a grid", "Split view", "cmd_zenSplitViewGrid"),
     D("split.empty", "New empty split", "Split view", "cmd_zenNewEmptySplit"),
-    D("split.off", "Unsplit", "Split view", "cmd_zenSplitViewUnsplit"),
+    D("split.off", "Unsplit", "Split view", "cmd_zenSplitViewUnsplit", { when: () => !!Ops.activeSplit(win) }),
+    C("split.withTab", "Split with another tab…", "Split view", () => {
+      const current = tab();
+      ui.pick({
+        crumb: "Split with",
+        placeholder: "Pick a tab to show beside this one…",
+        items: () => Ops.allTabs(win)
+          .filter(t => t !== current && !t.hasAttribute("zen-essential"))
+          .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))
+          .map(t => ({ tab: t, label: "Split with this tab", run: () => { const error = Sources.splitWithSelected(win, t); if (error) toast(error); } })),
+      });
+    }, { flow: true, when: () => !tab().hasAttribute("zen-essential") }),
+    C("split.rotate", "Rotate tabs in the split", "Split view", () => Ops.rotateSplitTabs(win), { when: () => (Ops.activeSplit(win)?.tabs?.length ?? 0) > 1 }),
+    C("split.flip", "Flip split between rows and columns", "Split view", () => Ops.flipSplitLayout(win), { when: () => !!Ops.activeSplit(win)?.layoutTree }),
+    C("split.even", "Make split panes the same size", "Split view", () => Ops.evenSplitSizes(win), { when: () => !!Ops.activeSplit(win)?.layoutTree }),
+    C("split.leave", "Take this tab out of the split", "Split view", () => Ops.leaveSplit(win), { when: () => Ops.inSplit(win) }),
 
+    // Glance
+    D("glance.close", "Close Glance", "Glance", "cmd_zenGlanceClose", { when: () => Ops.glanceOpen(win) }),
+    D("glance.expand", "Open Glance as a full tab", "Glance", "cmd_zenGlanceExpand", { when: () => Ops.glanceOpen(win) }),
+    D("glance.split", "Open Glance in split view", "Glance", "cmd_zenGlanceSplit", { when: () => Ops.glanceOpen(win) }),
+
+    // Page
+    D("page.back", "Back", "Page", "Browser:Back"),
+    D("page.forward", "Forward", "Page", "Browser:Forward"),
+    D("page.reader", "Reader view on or off", "Page", "View:ReaderView"),
+    D("page.pip", "Picture-in-picture", "Page", "View:PictureInPicture"),
+    C("page.zoomIn", "Zoom in", "Page", () => win.FullZoom.enlarge()),
+    C("page.zoomOut", "Zoom out", "Page", () => win.FullZoom.reduce()),
+    C("page.zoomReset", "Reset zoom", "Page", () => win.FullZoom.reset()),
+    D("page.source", "View page source", "Page", "View:PageSource"),
+    D("page.info", "Page info", "Page", "View:PageInfo"),
+    D("page.save", "Save page as…", "Page", "Browser:SavePage"),
+    D("page.print", "Print", "Page", "cmd_print"),
+    D("page.screenshot", "Take a screenshot", "Page", "Browser:Screenshot"),
+
+    // Window
+    D("window.new", "New window", "Window", "cmd_newNavigator"),
+    D("window.private", "New private window", "Window", "Tools:PrivateBrowsing"),
+    D("window.reopen", "Reopen closed window", "Window", "History:UndoCloseWindow"),
+    D("window.downloads", "Downloads", "Window", "Tools:Downloads"),
+    D("window.addons", "Extensions and themes", "Window", "Tools:Addons"),
+    D("window.processes", "Task manager (memory and CPU per tab)", "Window", "View:AboutProcesses"),
+    D("window.clearData", "Clear recent history…", "Window", "Tools:Sanitize"),
+
+    // View
     C("ui.sidebar", "Show or hide sidebar", "View", () => helpers.toggleSidebar(), { zen: "cmd_toggleCompactModeIgnoreHover" }),
+    D("ui.sidebarExpand", "Expand or collapse sidebar", "View", "cmd_zenToggleSidebar"),
     D("ui.sidebarSide", "Move sidebar to the other side", "View", "cmd_zenToggleTabsOnRight"),
     D("ui.compact", "Compact mode on or off", "View", "cmd_zenCompactModeToggle"),
+    C("ui.fullscreen", "Full screen on or off", "View", () => (win.fullScreen = !win.fullScreen)),
     D("ui.themePicker", "Zen theme picker", "View", "cmd_zenOpenZenThemePicker"),
     C("mantra.vim", "Vim layer on or off", "View", () => helpers.toggleVim()),
     C("mantra.theme", "Switch menu theme (clean, terminal)", "View", () => helpers.toggleTheme()),
@@ -144,7 +526,8 @@ export function buildCommands(win, helpers) {
   ];
 
   for (let n = 1; n <= 9; n++) {
-    list.push(C(`ws.${n}`, `Go to workspace ${n}`, "Workspaces", () => win.gZenWorkspaces?.shortcutSwitchTo(n - 1)));
+    list.push(C(`ws.${n}`, `Go to workspace ${n}`, "Workspaces", () => win.gZenWorkspaces?.shortcutSwitchTo(n - 1),
+      { when: () => Ops.workspaceList(win).length >= n }));
   }
   return list;
 }

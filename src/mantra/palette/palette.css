@@ -100,6 +100,7 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
 .zl-clean .zp-act { gap: 8px; height: 32px; padding: 0 8px; border-radius: 6px; }
 .zl-clean .zp-act.cur { background: var(--zp-hover); }
 .zl-clean .zp-act.danger { color: light-dark(#c4302b, #f47067); }
+.zl-clean .zp-row.danger .zp-title { color: light-dark(#c4302b, #f47067); }
 .zl-clean .zp-acts-input { border-top: 1px solid var(--zp-line) !important; padding: 9px 12px !important; font-size: 13px; flex: none; }
 
 /* ---------- terminal ---------- */
@@ -165,3 +166,4 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
 .zl-terminal .zp-act { gap: 8px; height: 24px; padding: 0 6px 0 22px; border-radius: 3px; }
 .zl-terminal .zp-act.cur { background: var(--zp-cur); color: light-dark(#000, #fff); }
 .zl-terminal .zp-act.danger { color: light-dark(#c0304b, #f7768e); }
+.zl-terminal .zp-row.danger .zp-title { color: light-dark(#c0304b, #f7768e); }

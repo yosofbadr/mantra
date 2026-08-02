@@ -21,8 +21,10 @@ def act(*steps, release=True):
         else: a += [{"type":"keyDown","value":s},{"type":"keyUp","value":s}]
     m.cmd("WebDriver:PerformActions", {"actions":[{"type":"key","id":"kb","actions":a}]})
     if release: m.cmd("WebDriver:ReleaseActions", {})
-PID=subprocess.run(["pgrep","-f","MacOS/zen --marionette -profile.*mantra-test"],capture_output=True,text=True).stdout.split()[0]
-subprocess.run(["osascript","-l","JavaScript","-e",f"ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier({PID}).activateWithOptions(3)"],capture_output=True); time.sleep(0.4)
+# Never bring the test window to the front: the user keeps working in other
+# apps. focusmanager.testmode (set in the test profile's user.js, and here
+# in case it is missing) makes the window act as focused so keys reach it.
+m.cmd("WebDriver:ExecuteScript", {"script": "Services.prefs.setBoolPref('focusmanager.testmode', true)", "args": []})
 compact = "return document.documentElement.getAttribute('zen-compact-mode')"
 st = "return {chord: mantra.chordActive, tab: gBrowser.tabs.indexOf(gBrowser.selectedTab), focus: (document.commandDispatcher.focusedElement||document.activeElement)?.localName}"
 META=""; ESC=""; ENTER=""; DOWN=""

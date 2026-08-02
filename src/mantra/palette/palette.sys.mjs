@@ -20,10 +20,10 @@ const SCOPES = {
   "#": { name: "History", placeholder: "Search history…" },
   "*": { name: "Bookmarks", placeholder: "Search bookmarks…" },
 };
-const KIND_LABEL = { tab: "tab", cmd: "cmd", ws: "space", hist: "hist", book: "book", url: "url", web: "web" };
+const KIND_LABEL = { tab: "tab", cmd: "cmd", ws: "space", hist: "hist", book: "book", url: "url", web: "web", opt: "", do: "do" };
 const GLYPHS = {
   Tabs: "▭", Find: "⌕", Workspaces: "◫", "Split view": "◨", View: "◐", Copy: "⧉",
-  "Search with": "⌕", Zen: "✦", Other: "›", Palette: "⌘",
+  "Search with": "⌕", Zen: "✦", Other: "›", Palette: "⌘", Folders: "▸", Glance: "◎", Page: "▤", Window: "▢",
 };
 const PLACES_DELAY_MS = 60;
 const THUMB_WIDTH = 360;
@@ -87,23 +87,33 @@ class Palette {
     return !!this.#el && this.#el.root.contains(node);
   }
 
-  // scope: null, "@", ">", "#" or "*".
-  open(scope = null) {
+  // scope: null, "@", ">", "#" or "*". first: a step view to open on
+  // instead of the search (Esc then closes the palette).
+  open(scope = null, first = null) {
     this.#build();
     if (!this.isOpen) {
       const focused = this.#doc.commandDispatcher.focusedElement;
       this.#restoreFocus = !focused || focused.localName === "browser" ? null : focused;
     }
-    this.#views = [{ root: true, scope, query: "", cursor: 0, key: null }];
+    this.#views = [first ? { query: "", cursor: 0, key: null, ...first } : { root: true, scope, query: "", cursor: 0, key: null }];
     this.#actions = null;
     this.#places = null;
     this.#placeBox();
     this.#el.root.className = `zl-${this.#host.theme()}`;
     this.#el.root.hidden = false;
-    this.#el.input.value = "";
+    this.#el.input.value = this.#view().query;
     this.#render();
     this.#el.input.focus();
+    this.#el.input.select();
     Sources.defaultEngine();
+  }
+
+  // A step asked for by a command: pick from a list, type a value, or
+  // confirm. Opens the palette if it is closed. See #stepView for the spec.
+  step(spec) {
+    const view = this.#stepView(spec);
+    if (this.isOpen) this.#pushView(view);
+    else this.open(null, view);
   }
 
   // restore: put focus back where it was before the palette opened.
@@ -187,9 +197,87 @@ class Palette {
   #pushView(view) {
     this.#views.push({ query: "", cursor: 0, key: null, ...view });
     this.#actions = null;
-    this.#el.input.value = "";
+    this.#el.input.value = this.#view().query;
     this.#render();
     this.#el.input.focus();
+    this.#el.input.select();
+  }
+
+  // spec.type:
+  //   "pick"    { items: () => rows, filter = true }
+  //   "ask"     { value, submit(text), label(text) } one row that runs submit
+  //   "confirm" { label(tabs), detail, tabs, run(tabs) } with an optional tab
+  //             list you can trim before confirming
+  // Every type takes crumb, placeholder and empty. A row is
+  // { title, sub, glyph, icon, acc, color, tab, key, run, label, keep,
+  //   flow, danger, actions: [{ label, run, hint, keep, flow, danger }] }.
+  #stepView(spec) {
+    const base = { crumb: spec.crumb, placeholder: spec.placeholder, empty: spec.empty ?? "Nothing here." };
+    if (spec.type === "ask") {
+      return {
+        ...base,
+        query: spec.value ?? "",
+        items: query => {
+          const text = query.trim();
+          if (!text) return [this.#rowItem({ key: "ask", title: spec.hint ?? "Type, then press Enter", glyph: "✎" })];
+          return [this.#rowItem({ key: "ask", title: spec.label ? spec.label(text) : text, glyph: "✎", run: () => spec.submit(text), label: "Save" })];
+        },
+      };
+    }
+    if (spec.type === "confirm") {
+      const kept = spec.tabs ? [...spec.tabs] : null;
+      return {
+        ...base,
+        placeholder: spec.placeholder ?? "Enter to confirm, Esc to go back",
+        items: () => {
+          const tabs = kept ? kept.filter(t => t.isConnected && !t.closing) : null;
+          const empty = tabs && !tabs.length;
+          const rows = [
+            { key: "confirm", title: empty ? "Nothing left to do" : spec.label(tabs), sub: spec.detail ?? "", glyph: "!", kind: "do", danger: !empty, run: empty ? null : () => spec.run(tabs), label: "Confirm" },
+            { key: "cancel", title: "Cancel", glyph: "↩", kind: "do", run: () => this.#back(), flow: true, label: "Cancel" },
+          ];
+          for (const tab of tabs ?? []) {
+            rows.push({
+              tab,
+              actions: [
+                { label: "Leave this tab out", hint: "↵", keep: true, run: () => kept.splice(kept.indexOf(tab), 1) },
+                { label: "Switch to tab", run: () => Sources.switchToTab(this.#win, tab) },
+              ],
+            });
+          }
+          return rows.map(row => this.#rowItem(row));
+        },
+      };
+    }
+    return {
+      ...base,
+      items: query => {
+        const rows = spec.items().map(row => this.#rowItem(row));
+        return spec.filter === false ? rows : this.#filter(query, rows);
+      },
+    };
+  }
+
+  #rowItem(row) {
+    let item;
+    if (row.tab) {
+      const entry = Sources.tabs(this.#win).find(t => t.tab === row.tab) ?? { tab: row.tab, essential: false, ws: null };
+      item = this.#tabItem(entry);
+    } else {
+      item = { kind: "opt", glyph: "›", actions: () => [] };
+    }
+    for (const field of ["title", "sub", "glyph", "icon", "acc", "color", "kind", "danger", "chord", "ws"]) {
+      if (row[field] !== undefined) item[field] = row[field];
+    }
+    item.key = row.key ?? (row.tab ? item.key : `opt:${row.title}`);
+    item.usage = row.usage ?? (row.tab ? item.usage : null);
+    if (row.actions) {
+      const list = row.actions;
+      item.actions = () => list.map(a => A(a.label, a.run, a));
+    } else if (row.run) {
+      item.actions = () => [A(row.label ?? "Choose", row.run, { hint: "↵", keep: row.keep, flow: row.flow, danger: row.danger })];
+    }
+    return item;
   }
 
   #back() {
@@ -330,7 +418,7 @@ class Palette {
     const out = [];
     const zenCommands = new Set();
     for (const command of this.#host.commands()) {
-      if (command.hidden) continue;
+      if (command.hidden || !this.#host.available(command)) continue;
       if (command.zen) zenCommands.add(command.zen);
       out.push({
         key: `cmd:${command.id}`,
@@ -342,7 +430,7 @@ class Palette {
         chord: this.#host.chordFor(command.id),
         command,
         actions: () => [
-          A("Run command", () => this.#host.runCommand(command), { hint: "↵" }),
+          A("Run command", () => this.#host.runCommand(command), { hint: "↵", flow: !!command.flow }),
           A("Copy command id", () => this.#copy(command.id)),
         ],
       });
@@ -627,7 +715,11 @@ class Palette {
       }
     };
     if (action.flow) {
+      // A step command that finished without asking anything closes the
+      // palette like any other command.
+      const before = this.#view();
       run();
+      if (this.isOpen && this.#view() === before) this.close();
       return;
     }
     if (action.keep) {
@@ -824,7 +916,8 @@ class Palette {
     el.scope.hidden = !view.scope;
     el.scope.textContent = view.scope ? (theme === "terminal" ? view.scope : SCOPES[view.scope].name) : "";
     el.input.setAttribute("placeholder", view.placeholder ?? (view.scope ? SCOPES[view.scope].placeholder : "Search tabs, commands, history, or type a URL…"));
-    el.head.dataset.title = this.#views.length > 1 ? "Step" : "Find";
+    // A step opened straight from a chord is the only view, so check root.
+    el.head.dataset.title = this.#view().root ? "Find" : "Step";
     el.count.textContent = theme === "terminal" && view.query ? `${this.#results.flat.length}` : "";
     el.listBox.dataset.title = view.scope ? SCOPES[view.scope].name : "Results";
 
@@ -846,6 +939,7 @@ class Palette {
     const row = this.#make("div", "zp-row");
     row.dataset.index = index;
     if (item.kind === "tab" && item.tab === this.#win.gBrowser.selectedTab) row.classList.add("zp-current");
+    if (item.danger) row.classList.add("danger");
     const kind = this.#make("span", `zp-kind k-${item.kind}`, KIND_LABEL[item.kind] ?? item.kind);
     row.append(kind, this.#icon(item, "zp-icon"), this.#marked(item.title, item.positions, "zp-title"));
     if (item.sub) row.appendChild(this.#make("span", "zp-sub", item.sub));
@@ -917,7 +1011,13 @@ class Palette {
     }
     const item = this.#current();
     this.#setHighlight(item?.kind === "tab" ? item.tab : null);
-    this.#renderPreview(item);
+    // A broken preview must not stop the palette from opening and taking focus.
+    try {
+      this.#renderPreview(item);
+    } catch (error) {
+      console.error("[mantra] preview failed", item?.key, error);
+      this.#el.prev.replaceChildren();
+    }
     this.#renderFoot(item);
   }
 
@@ -946,7 +1046,8 @@ class Palette {
       hint("⌘K", "actions");
       hint("esc", "back");
       hint("⌃n ⌃p", "move");
-      hint("@ > # *", "tabs cmds hist bkm");
+      // Scope prefixes only work in the main search, not inside a step.
+      if (this.#view().root) hint("@ > # *", "tabs cmds hist bkm");
       return;
     }
     foot.appendChild(m("span", "zp-brand", "Mantra"));
@@ -1034,7 +1135,7 @@ class Palette {
       const used = Usage.count(item.usage);
       add("Used here", used ? `${used} time${used === 1 ? "" : "s"}` : "not yet");
       add("Id", item.command?.id ?? item.key.replace(/^zen:/, ""));
-    } else if (item.kind === "ws") {
+    } else if (item.kind === "ws" && item.ws) {
       pv.append(this.#icon(item, "zp-bigicon"), m("div", "zp-pv-title", item.ws.name));
       const count = Sources.tabs(this.#win).filter(t => t.ws?.id === item.ws.id).length;
       add("Tabs", String(count));
