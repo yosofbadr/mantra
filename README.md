@@ -1,12 +1,97 @@
 # Mantra
 
-Keyboard control for [Zen browser](https://zen-browser.app). Mantra adds a command palette and leader chords, and works without vim.
+Keyboard control for [Zen browser](https://zen-browser.app). Mantra adds a command palette and leader chords. You don't need to know vim to use it.
 
-- **Palette** (`⌘K`). One search over open tabs in every workspace, commands, Zen's own actions, workspaces, bookmarks and history. If nothing matches, Enter opens the text as an address or a web search. `⌘K` on a result opens its actions.
-- **Chords** (`⌘.`, then letters). They work from anywhere, even while typing in a page. Pause and a menu lists the next keys.
+- **Palette** (`⌘K`). One search over open tabs in every workspace, commands, Zen's own actions, workspaces, bookmarks, history, closed tabs, downloads, extensions and `about:` pages. If nothing matches, Enter opens the text as an address or a web search.
+- **Chords** (`⌘.`, then letters). They work from anywhere, even while you type in a page. If you pause, a menu lists the next keys.
 - **Vim layer** (optional). Hold `Space` as the leader when you're not typing. A tap still reaches the page, so video play/pause keeps working.
 
-Two themes: `clean` (default) and `terminal`.
+Two themes: `clean` (default) and `terminal`. Both have the same features and keys.
+
+## Palette
+
+### Scopes
+
+Start the search with a prefix to search one kind of thing:
+
+| Prefix | Searches | Chord |
+|---|---|---|
+| `@` | open tabs | `⌘. f t` or `⌘. Space` |
+| `>` | commands | `⌘. f c` or `⌘. :` |
+| `#` | history | `⌘. f h` |
+| `*` | bookmarks | `⌘. f b` |
+| `<` | recently closed tabs and windows | `⌘. f r` |
+
+Downloads (`⌘. f d`), extensions (`⌘. f x`) and `about:` pages (`⌘. f p`) open as their own lists. Typing `about:` in the main search lists matching pages too.
+
+### Query syntax
+
+| Type | Result |
+|---|---|
+| `github \| youtube` | Split view with both. Up to 4 parts, a grid past 2. |
+| `github - youtube` | Split view, one above the other. |
+| `\| youtube` | Split view of the current tab and youtube. |
+| `+wikipedia.org` | Opens the page in Glance. |
+| `gh mantra` | Quicklink: a bookmark keyword (`%s`, `%S`, `{clipboard}`) or a search engine alias without the `@`. |
+| `12*(3+4)` | Calculator. Enter copies the result. `⌘↵` puts it in the search. |
+| `is:audio`, `ws:work`, `site:github.com`, `age:>3d`, `in:folder` | Filters. They combine with text, and `-` negates one (`-is:pinned`). |
+
+Each Quick Split part can be an open tab, a URL, a quicklink, a history page or a web search. The row shows what each part resolved to before you press Enter. Filters also accept `is:muted|unloaded|loaded|dup|pinned|essential|split|folder`.
+
+### Keys
+
+| Key | Action |
+|---|---|
+| `Enter` / `⌘↵` | Main action / second action |
+| `Ctrl+Enter` | Run and keep the palette open |
+| `⌘K` or `→` | Actions for the selected row |
+| `Tab`, `⇧`-click | Mark a row. With marks, Enter opens bulk actions. |
+| `⌘A` | Mark or clear every tab in the results |
+| `⌘⇧C` | Copy the results (or the marked tabs) as a Markdown list |
+| `⌘⇧⌫` | Delete the selected history entry |
+| `⌘Z` | Undo a tab change made since the palette opened |
+| `↑` `↓`, `Ctrl+N` `Ctrl+P` | Move |
+| `Esc` | Back one step. Clears the text, then the marks, then closes. |
+
+The actions panel also has these for any row: add to favorites, reset its ranking, and copy all results. Commands also get "Assign keys…" and "Set alias…". Favorites show first when the search is empty. An alias is a short word that puts its command first. "Reset palette ranking" clears every usage count and keeps favorites, aliases and keys.
+
+Bulk tab changes can be undone: close, move to workspace, folder changes, pin, mute, sort and group by site. `⌘. U` undoes the last one, and puts each tab back in its workspace, folder and place.
+
+## Chords
+
+`⌘.` (or `Space` with the vim layer) followed by:
+
+| Group | Keys |
+|---|---|
+| `b` tabs | `d` close, `o` close others, `u` reopen, `c` duplicate, `p` pin, `m` mute, `x` close duplicates, `s` sort, `g` group by site, `w` to workspace, `C` open in container, … |
+| `f` find | `f` everything, `t` tabs, `c` commands, `h` history, `b` bookmarks, `r` closed, `d` downloads, `x` extensions, `p` about: pages, `u` URL |
+| `Tab` workspaces | `]` `[` next and previous, `1`–`9` by number, `n` new, `s` switch, `r` rename, `d` delete, … |
+| `w` split view | `v` vertical, `s` horizontal, `g` grid, `w` with a tab, `r` rotate, `f` flip, `=` even sizes, `d` off, … |
+| `z` folders | `n` new, `a` add, `x` take out, `r` rename, `u` unpack, `d` delete, `w` to workspace, … |
+| `u` interface | `c` compact, `s` sidebar side, `f` full screen, `T` Mantra theme, `v` vim layer, `o` open config, `r` reload config, … |
+| `y` copy | `y` URL, `m` Markdown link, `t` title |
+| single keys | `Space` tabs, `:` commands, `` ` `` last tab, `.` repeat last command, `U` undo |
+
+The chord menu lists every key, and the palette shows each command's chord.
+
+## Config
+
+`<profile>/chrome/mantra.json`. A missing file means defaults. "Reload Mantra config" (`⌘. u r`) re-reads it. Mantra won't overwrite a file that isn't valid JSON. It shows a toast instead.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `theme` | `"clean"` | `"clean"` or `"terminal"` |
+| `leader` | `"Cmd+."` | Chord leader |
+| `palette` | `"Cmd+K"` | Palette shortcut. `""` turns it off. |
+| `menuDelay` | `400` | Milliseconds before the chord menu appears |
+| `vim` | `false` | Vim layer |
+| `space` | `"dual"` | `"dual"`: tap Space for the page, hold it for chords. `"leader"`: Space always starts a chord. |
+| `spaceFollowMs` | `0` | How long after releasing Space a key still starts a chord |
+| `keys` | `{}` | Extra or changed chords: `{ "b x": "tab.close" }`. `null` removes a default. |
+| `aliases` | `{}` | Palette aliases: `{ "co": "tab.closeOthers" }` |
+| `favorites` | `[]` | Palette favorites. The actions panel adds and removes them. |
+
+Assign keys, set aliases and add favorites from the palette, and it writes this file for you.
 
 ## Status
 
@@ -16,12 +101,12 @@ Built and tested in a separate test profile only. Nothing is installed in a dail
 |---|---|
 | Command registry, chord menu, config, dual-role Space | done |
 | Palette: tabs, commands, history, bookmarks, actions, frecency, previews | done |
-| Missing commands, more scopes, multi-select, filters, undo, Quick Split, quicklinks | in progress |
+| Missing commands, more scopes, marks, filters, undo, query syntax, favorites, aliases, keys from the palette | done |
 | Movement, tidy and sessions, page pickers, automation, sidebar browse mode, page features | planned |
 
 ## No network code
 
-Mantra makes no requests of its own: no update checks, telemetry, remote config or plugins. History and bookmarks are read through Firefox's read-only database connection. A web search runs only when you pick the search row, and there are no search suggestions. Usage counts for ranking are stored in `<profile>/chrome/mantra-usage.json`.
+Mantra makes no requests of its own: no update checks, telemetry, remote config or plugins. It reads history and bookmarks through Firefox's read-only database connection. A web search runs only when you pick the search row, and there are no search suggestions. The clipboard is read only when you run a quicklink that uses `{clipboard}`. Usage counts for ranking are in `<profile>/chrome/mantra-usage.json`.
 
 ## Layout
 
@@ -30,9 +115,13 @@ src/mantra/
   mantra.sys.mjs        registers the window actors (loaded once)
   mantra.uc.js          browser window: keys, chord menu, palette host
   commands.sys.mjs      command registry and default chords
+  ops.sys.mjs           tab, workspace, folder and split operations
+  undo.sys.mjs          one undo step per bulk tab change
+  browse.sys.mjs        closed tabs, downloads, about: pages, extensions, containers
   config.sys.mjs        <profile>/chrome/mantra.json
   actors/               page-side key handling (child) and its trust check (parent)
-  palette/              palette UI, data sources, fuzzy match, usage counts, CSS
+  palette/              palette UI, data sources, filters, query syntax,
+                        fuzzy match, usage counts, CSS
 docs/                   design doc and the clickable palette mockup
 tools/                  test-profile scripts and Marionette tests
 ```
@@ -41,7 +130,7 @@ tools/                  test-profile scripts and Marionette tests
 
 Mantra loads as a Sine-style mod: `chrome://sine/content/mantra/`.
 
-1. `tools/restart.sh` copies `src/mantra` into the test profile (`mantra-test`) and starts Zen with Marionette on `localhost:2828`. Your normal Zen keeps running.
-2. Tests use `tools/harness.py`: `python3 tools/tests/palette_workspace_moves.py`. Screenshots go to `tools/shots/`.
+1. `tools/restart.sh` copies `src/mantra` into the test profile (`mantra-test`) and starts Zen in the background with Marionette on `localhost:2828`. Your normal Zen keeps running.
+2. Tests use `tools/harness.py`, for example `python3 tools/tests/palette_extras.py`. Screenshots go to `tools/shots/`. Tests never bring the window to the front, and any test that copies puts your clipboard back afterwards.
 
-Turn off other keyboard extensions in the test profile before running key tests.
+Turn off other keyboard extensions in the test profile before you run key tests.
