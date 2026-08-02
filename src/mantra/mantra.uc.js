@@ -1,0 +1,717 @@
+// ==UserScript==
+// @name           Zen leader keys (local)
+// @include        chrome://browser/content/browser.xhtml
+// ==/UserScript==
+
+// Chords for everyone: the leader (default Cmd+.) then letters. Pause and a
+// menu shows the next keys. With the vim layer on, Space is a second leader
+// when you're not typing, and Ctrl-h/l move focus between sidebar and page.
+//
+// Cmd+K (or ␣ ␣, ␣ :, ␣ f f) opens the palette from palette/palette.sys.mjs.
+//
+// Commands come from commands.sys.mjs, settings from config.sys.mjs. Keys
+// pressed in pages come from actors/MantraChild.sys.mjs. This file handles
+// keys pressed in the browser UI, runs the chord, and draws the menu.
+// No network code.
+
+(() => {
+  if (window.mantra) return;
+
+  const BASE = "chrome://sine/content/mantra/";
+  const Config = ChromeUtils.importESModule(`${BASE}config.sys.mjs`);
+  const Registry = ChromeUtils.importESModule(`${BASE}commands.sys.mjs`);
+  const PaletteModule = ChromeUtils.importESModule(`${BASE}palette/palette.sys.mjs`);
+  const HTML = "http://www.w3.org/1999/xhtml";
+  const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "OS", "AltGraph"]);
+  const TEXT_ELEMENTS = new Set(["input", "textarea", "search-textbox", "moz-input-box", "moz-input-search"]);
+  const KEY_NAMES = { " ": "␣", Tab: "⇥", Enter: "↵", Escape: "esc", Backspace: "⌫" };
+
+  // Section: helpers used by commands
+
+  function doCommand(id) {
+    const command = document.getElementById(id);
+    if (!command) return false;
+    command.doCommand();
+    return true;
+  }
+
+  function toggleSidebar() {
+    // Same as Cmd+S: show or hide the sidebar in compact mode.
+    if (!doCommand("cmd_toggleCompactModeIgnoreHover")) window.gZenCompactModeManager?.toggle(true);
+  }
+
+  function openZenCommands() {
+    // Same as opening the URL bar and pressing Tab while it is empty.
+    if (!doCommand("Browser:OpenLocation")) gURLBar.select();
+    let frames = 0;
+    const waitForUrlbar = () => {
+      if (!gURLBar.hasAttribute("breakout-extend")) {
+        if (++frames < 30) requestAnimationFrame(waitForUrlbar);
+        return;
+      }
+      gURLBar.value = "";
+      window.gZenUIManager?.enableCommandsMode(new KeyboardEvent("keydown", { key: "Tab" }));
+    };
+    requestAnimationFrame(waitForUrlbar);
+  }
+
+  function focusSidebar() {
+    gBrowser.selectedBrowser.blur();
+    gBrowser.selectedTab?.focus();
+  }
+
+  function focusContent() {
+    gBrowser.selectedBrowser.focus();
+  }
+
+  let lastCommand = null;
+
+  const helpers = {
+    toggleSidebar,
+    openZenCommands,
+    openPalette,
+    repeat() {
+      if (lastCommand) runCommand(lastCommand);
+      else toast("Nothing to repeat yet");
+    },
+    async toggleVim() {
+      const on = !Config.getConfig().vim;
+      await Config.setConfigValue("vim", on);
+      toast(on ? "Vim layer on. Space is a leader." : "Vim layer off");
+    },
+    async toggleTheme() {
+      const next = Config.getConfig().theme === "clean" ? "terminal" : "clean";
+      await Config.setConfigValue("theme", next);
+      toast(`Menu theme: ${next}`);
+    },
+    async openConfig() {
+      const path = Config.configPath();
+      if (!(await IOUtils.exists(path))) {
+        const { keys, ...rest } = Config.DEFAULTS;
+        await IOUtils.writeUTF8(path, JSON.stringify({ ...rest, keys: { ...keys } }, null, 2) + "\n");
+      }
+      const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+      file.initWithPath(path);
+      try {
+        file.launch(); // Opens in the default app for .json files.
+      } catch {
+        openTrustedLinkIn(PathUtils.toFileURI(path), "tab");
+      }
+    },
+    async reloadConfig() {
+      await Config.loadConfig();
+      toast("Config reloaded");
+    },
+  };
+
+  // Section: command registry and chord tree
+
+  let commands = new Map();
+  let engineChords = [];
+  let tree = { label: "Leader", children: new Map() };
+  let chordsById = new Map(); // command id -> shortest chord, as keys
+
+  function buildTree() {
+    commands = new Map(Registry.buildCommands(window, helpers).map(c => [c.id, c]));
+    for (const { command } of engineChords) commands.set(command.id, command);
+
+    const keys = { ...Registry.DEFAULT_KEYS };
+    for (const { chord, command } of engineChords) keys[chord] = command.id;
+    for (const [chord, id] of Object.entries(Config.getConfig().keys)) {
+      if (id === null) delete keys[chord];
+      else keys[chord] = id;
+    }
+
+    const root = { label: "Leader", children: new Map() };
+    const byId = new Map();
+    for (const [chord, id] of Object.entries(keys)) {
+      const command = commands.get(id);
+      if (!command) {
+        console.warn(`[mantra] unknown command "${id}" for chord "${chord}"`);
+        continue;
+      }
+      // Split on single spaces, but a chord of just " " is the Space key.
+      const parts = chord === " " ? [" "] : chord.split(" ").map(k => (k === "Space" ? " " : k));
+      if (!byId.has(id) || byId.get(id).length > parts.length) byId.set(id, parts);
+      let node = root;
+      parts.forEach((key, index) => {
+        const last = index === parts.length - 1;
+        const existing = node.children.get(key);
+        if (last) {
+          if (existing?.children) console.warn(`[mantra] chord "${chord}" is also a group, skipped`);
+          else node.children.set(key, { command });
+          return;
+        }
+        if (!existing?.children) {
+          if (existing) console.warn(`[mantra] "${parts.slice(0, index + 1).join(" ")}" was a command, now a group`);
+          const label = index === 0 && Registry.GROUPS[key] ? Registry.GROUPS[key] : key;
+          node.children.set(key, { label, children: new Map() });
+        }
+        node = node.children.get(key);
+      });
+    }
+    tree = root;
+    chordsById = byId;
+  }
+
+  async function loadEngines() {
+    engineChords = await Registry.engineCommands(window);
+    buildTree();
+  }
+
+  function runCommand(command) {
+    if (command.id !== "repeat") lastCommand = command;
+    try {
+      const result = command.run();
+      if (result?.catch) result.catch(error => console.error("[mantra] command failed", command.id, error));
+    } catch (error) {
+      console.error("[mantra] command failed", command.id, error);
+    }
+  }
+
+  // Section: palette
+
+  let palette = null;
+
+  function getPalette() {
+    palette ??= PaletteModule.createPalette(window, paletteHost);
+    return palette;
+  }
+
+  function openPalette(scope = null) {
+    endChord();
+    clearSpace();
+    getPalette().open(scope);
+  }
+
+  // Zen's own commands (the ones its URL bar lists after Tab), when
+  // available in this Zen version.
+  function zenActions() {
+    try {
+      const { globalActions } = ChromeUtils.importESModule("resource:///modules/ZenUBGlobalActions.sys.mjs");
+      return globalActions.filter(action => {
+        try {
+          return !!action.label && action.isAvailable(window);
+        } catch {
+          return false;
+        }
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  const paletteHost = {
+    theme: () => Config.getConfig().theme,
+    commands: () => [...commands.values()],
+    chordFor(id) {
+      const parts = chordsById.get(id);
+      if (!parts) return null;
+      const lead = Config.getConfig().vim ? "␣" : leaderLabel("leader");
+      return [lead, ...parts.map(k => KEY_NAMES[k] ?? k)];
+    },
+    runCommand: command => runCommand(command),
+    zenActions,
+    runZenAction(action) {
+      if (typeof action.command === "function") action.command(window);
+      else doCommand(action.command);
+    },
+    toast: text => toast(text),
+    isPaletteShortcut: event => matchesShortcut(event, Config.getConfig().palette),
+  };
+
+  // Section: chord
+
+  let chord = null; // { source, path, onEnd, timer, shown, repeating }
+  // True while the Space key is physically down. Real key presses reach this
+  // window before the page, so this is right even when the page has focus.
+  let spaceDown = false;
+
+  // source: "leader", "space", or "space-hold" (Space held down, so the
+  // menu shows right away).
+  function startChord(source, onEnd = null) {
+    endChord();
+    clearSpace();
+    chord = { source, path: [], onEnd, timer: 0, shown: false, repeating: false };
+    if (source === "space-hold") {
+      chord.shown = true;
+      renderMenu();
+    } else {
+      armMenu();
+    }
+  }
+
+  function endChord() {
+    if (!chord) return;
+    const { onEnd, timer } = chord;
+    clearTimeout(timer);
+    chord = null;
+    hideMenu();
+    try {
+      onEnd?.();
+    } catch {
+      // The page that started the chord is gone.
+    }
+  }
+
+  function currentNode() {
+    let node = tree;
+    for (const key of chord.path) node = node.children.get(key);
+    return node;
+  }
+
+  // Returns true while the chord is still waiting for more keys.
+  function chordKey({ key, ctrl = false, alt = false, meta = false }) {
+    if (!chord) return false;
+    if (MODIFIER_KEYS.has(key)) return true;
+    if (key === "Escape") {
+      endChord();
+      return false;
+    }
+    if (key === "Backspace") {
+      if (!chord.path.length) {
+        endChord();
+        return false;
+      }
+      chord.path.pop();
+      armMenu();
+      return true;
+    }
+    if (ctrl || meta || alt) {
+      endChord();
+      return false;
+    }
+    const next = currentNode().children.get(key);
+    if (!next) {
+      if (chord.shown) toast(`${chordText([...chord.path, key])} isn't mapped`);
+      endChord();
+      return false;
+    }
+    if (next.children) {
+      chord.path.push(key);
+      armMenu();
+      return true;
+    }
+    // While Space is held, run the command and go back to the top of the
+    // chord, so you can keep pressing keys (␣ held, e e e) until you let go.
+    if (spaceDown && chord.source !== "leader") {
+      clearTimeout(chord.timer);
+      chord.path = [];
+      chord.shown = false;
+      chord.repeating = true;
+      hideMenu();
+      runCommand(next.command);
+      // The command put you in a text field (new tab, find): stop here so
+      // the next keys go there.
+      if (isTypingInChrome()) endChord();
+      return !!chord;
+    }
+    endChord();
+    runCommand(next.command);
+    return false;
+  }
+
+  // A command switched tabs while Space is held. Keys now go to the new tab,
+  // so release the old page and let the new one forward keys to us.
+  function moveChordToSelectedTab() {
+    const oldEnd = chord.onEnd;
+    chord.onEnd = null;
+    try {
+      oldEnd?.();
+    } catch {
+      // The old page is gone.
+    }
+    try {
+      const actor = gBrowser.selectedBrowser.browsingContext?.currentWindowGlobal?.getActor("Mantra");
+      if (actor) chord.onEnd = actor.continueChord();
+    } catch {
+      // The new tab has no page loaded yet. Keys stay in the browser UI.
+    }
+  }
+
+  function onTabSelect() {
+    if (chord?.repeating && spaceDown) moveChordToSelectedTab();
+    else endChord();
+  }
+
+  function leaderLabel(source) {
+    if (source === "space" || source === "space-hold") return "␣";
+    return Config.getConfig().leader
+      .replace(/cmd\+|command\+|meta\+|accel\+/i, "⌘")
+      .replace(/ctrl\+|control\+/i, "⌃")
+      .replace(/alt\+|option\+|opt\+/i, "⌥")
+      .replace(/shift\+/i, "⇧");
+  }
+
+  function chordText(path) {
+    return [leaderLabel(chord?.source), ...path.map(k => KEY_NAMES[k] ?? k)].join(" ");
+  }
+
+  // Section: chord menu
+
+  let menu = null;
+  let toastBox = null;
+  let toastTimer = 0;
+
+  const CSS = `
+    #zl-menu, #zl-toast { position: fixed; z-index: 2147483000; color-scheme: light dark; }
+    #zl-menu[hidden], #zl-toast[hidden] { display: none; }
+    #zl-menu { left: 50%; bottom: 24px; transform: translateX(-50%); width: min(820px, calc(100vw - 48px));
+      box-sizing: border-box; user-select: none; -moz-user-select: none; }
+    #zl-menu .zl-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #zl-menu .zl-entry { display: flex; align-items: center; cursor: pointer; min-width: 0; }
+    #zl-menu .zl-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #zl-menu .zl-head { display: flex; align-items: center; }
+    #zl-menu .zl-hint { margin-inline-start: auto; }
+
+    #zl-menu.zl-clean, #zl-toast.zl-clean {
+      font: 13px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      background: light-dark(rgba(250, 250, 252, .98), rgba(30, 30, 36, .97));
+      color: light-dark(#1d1d22, #e8e8ec);
+      border: 1px solid light-dark(rgba(0, 0, 0, .12), rgba(255, 255, 255, .12));
+      border-radius: 12px; box-shadow: 0 20px 50px rgba(0, 0, 0, .35);
+    }
+    #zl-menu.zl-clean { padding: 12px 14px; }
+    #zl-menu.zl-clean .zl-head { gap: 6px; font-weight: 600; margin-bottom: 10px; }
+    #zl-menu.zl-clean .zl-hint { font-weight: 400; font-size: 12px; color: light-dark(#6b6b75, #85858f); }
+    #zl-menu.zl-clean .zl-grid { gap: 2px 18px; }
+    #zl-menu.zl-clean .zl-entry { gap: 8px; height: 26px; padding: 0 4px; border-radius: 6px; }
+    #zl-menu.zl-clean .zl-entry:hover { background: light-dark(rgba(0, 0, 0, .05), rgba(255, 255, 255, .06)); }
+    #zl-menu.zl-clean kbd { font: 500 12px/1 -apple-system, system-ui, sans-serif; display: inline-flex;
+      align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 5px;
+      box-sizing: border-box; border-radius: 5px; background: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .08));
+      border: 1px solid light-dark(rgba(0, 0, 0, .14), rgba(255, 255, 255, .14)); color: inherit; flex: none; }
+    #zl-menu.zl-clean .zl-group .zl-label { color: var(--zen-primary-color, #8aadf4); font-weight: 600; }
+    #zl-menu.zl-clean .zl-arrow { display: none; }
+
+    #zl-menu.zl-terminal, #zl-toast.zl-terminal {
+      font: 12.5px/1.45 "JetBrains Mono", "SF Mono", Menlo, monospace;
+      background: light-dark(#f5f5f7, #1a1b26); color: light-dark(#343b58, #a9b1d6);
+      border: 1px solid light-dark(#c8cbd9, #4b5068); border-radius: 8px; box-shadow: 0 16px 40px rgba(0, 0, 0, .35);
+    }
+    #zl-menu.zl-terminal { left: auto; right: 24px; transform: none; width: min(640px, calc(100vw - 48px));
+      padding: 18px 14px 10px; }
+    #zl-menu.zl-terminal .zl-head { position: absolute; top: -10px; left: 12px; right: 12px; gap: 6px; }
+    #zl-menu.zl-terminal .zl-keys, #zl-menu.zl-terminal .zl-title { background: light-dark(#f5f5f7, #1a1b26);
+      color: light-dark(#343b58, #c0caf5); }
+    #zl-menu.zl-terminal .zl-keys { padding-inline-start: 6px; }
+    #zl-menu.zl-terminal .zl-title { padding-inline-end: 6px; }
+    #zl-menu.zl-terminal .zl-hint { display: none; }
+    #zl-menu.zl-terminal kbd { font: inherit; background: none; border: 0; padding: 0; }
+    #zl-menu.zl-terminal .zl-grid { gap: 2px 18px; }
+    #zl-menu.zl-terminal .zl-entry { gap: 8px; }
+    #zl-menu.zl-terminal .zl-entry kbd { color: light-dark(#b15c00, #ff9e64); min-width: 1.2em; }
+    #zl-menu.zl-terminal .zl-arrow { color: light-dark(#9699a8, #565f89); }
+    #zl-menu.zl-terminal .zl-group .zl-label { color: light-dark(#2f5bd3, #7aa2f7); }
+    #zl-menu.zl-terminal .zl-entry:hover .zl-label { text-decoration: underline; }
+    #zl-menu.zl-terminal .zl-foot { margin-top: 8px; color: light-dark(#9699a8, #565f89); }
+    #zl-menu.zl-clean .zl-foot { display: none; }
+
+    #zl-toast { left: 50%; bottom: 24px; transform: translateX(-50%); padding: 8px 12px; white-space: nowrap; }
+  `;
+
+  function el(tag, className, text) {
+    const node = document.createElementNS(HTML, tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function loadStyles() {
+    const uri = "data:text/css;charset=utf-8," + encodeURIComponent(CSS);
+    window.windowUtils.loadSheetUsingURIString(uri, window.windowUtils.AUTHOR_SHEET);
+  }
+
+  function ensureMenu() {
+    if (menu) return;
+    menu = el("div");
+    menu.id = "zl-menu";
+    menu.hidden = true;
+    // Clicking an entry runs it without taking focus from the page.
+    menu.addEventListener("mousedown", event => {
+      event.preventDefault();
+      const entry = event.target.closest?.(".zl-entry");
+      if (entry && chord) chordKey({ key: entry.dataset.key });
+    });
+    document.documentElement.appendChild(menu);
+  }
+
+  function armMenu() {
+    clearTimeout(chord.timer);
+    if (chord.shown) {
+      renderMenu();
+      return;
+    }
+    chord.timer = setTimeout(() => {
+      if (!chord) return;
+      chord.shown = true;
+      renderMenu();
+    }, Config.getConfig().menuDelay);
+  }
+
+  function sortKeys(a, b) {
+    const rank = key => (key === " " ? 0 : key.length > 1 ? 3 : /[a-z0-9]/i.test(key) ? 1 : 2);
+    return rank(a) - rank(b) || a.toLowerCase().localeCompare(b.toLowerCase()) || (a < b ? 1 : -1);
+  }
+
+  function renderMenu() {
+    ensureMenu();
+    const theme = Config.getConfig().theme;
+    const terminal = theme === "terminal";
+    const node = currentNode();
+    menu.className = `zl-${theme}`;
+    menu.replaceChildren();
+
+    const head = el("div", "zl-head");
+    const keys = el("span", "zl-keys");
+    const parts = [leaderLabel(chord.source), ...chord.path.map(k => KEY_NAMES[k] ?? k)];
+    if (terminal) keys.textContent = parts.join(" ");
+    else for (const part of parts) keys.appendChild(el("kbd", "", part));
+    head.append(keys, el("span", "zl-title", node.label), el("span", "zl-hint", "⌫ back · esc close"));
+
+    const grid = el("div", "zl-grid");
+    for (const key of [...node.children.keys()].sort(sortKeys)) {
+      const child = node.children.get(key);
+      const group = !!child.children;
+      const entry = el("div", group ? "zl-entry zl-group" : "zl-entry");
+      entry.dataset.key = key;
+      let label = group ? child.label : child.command.label;
+      if (terminal) label = group ? `+${label.toLowerCase()}` : label.toLowerCase();
+      else if (group) label += " ›";
+      entry.append(el("kbd", "", KEY_NAMES[key] ?? key), el("span", "zl-arrow", "→"), el("span", "zl-label", label));
+      grid.appendChild(entry);
+    }
+    menu.append(head, grid, el("div", "zl-foot", "<bs> up · <esc> close"));
+    menu.hidden = false;
+  }
+
+  function hideMenu() {
+    if (menu) menu.hidden = true;
+  }
+
+  function toast(text) {
+    if (!toastBox) {
+      toastBox = el("div");
+      toastBox.id = "zl-toast";
+      document.documentElement.appendChild(toastBox);
+    }
+    toastBox.className = `zl-${Config.getConfig().theme}`;
+    toastBox.textContent = text;
+    toastBox.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toastBox.hidden = true), 2000);
+  }
+
+  // Section: window API, used by the parent actor
+
+  const LEGACY = {
+    "toggle-sidebar": () => toggleSidebar(),
+    commands: () => openZenCommands(),
+    "focus-sidebar": () => focusSidebar(),
+    "focus-content": () => focusContent(),
+    palette: () => openPalette(null),
+  };
+
+  window.mantra = Object.freeze({
+    run(name) {
+      const fn = Object.hasOwn(LEGACY, name) ? LEGACY[name] : null;
+      if (!fn) return;
+      try {
+        fn();
+      } catch (error) {
+        console.error("[mantra] command failed", name, error);
+      }
+    },
+    startChord,
+    chordKey,
+    get chordActive() {
+      return !!chord;
+    },
+  });
+
+  // Section: keys pressed in the browser UI
+
+  function focusedChromeElement() {
+    let element = document.commandDispatcher.focusedElement ?? document.activeElement;
+    while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+    return element;
+  }
+
+  function isTypingInChrome() {
+    if (gURLBar.focused) return true;
+    const element = focusedChromeElement();
+    if (!element) return false;
+    if (element.isContentEditable) return true;
+    if (TEXT_ELEMENTS.has(element.localName)) {
+      const type = (element.type || "text").toLowerCase();
+      return !["button", "checkbox", "radio", "submit", "reset", "range", "color"].includes(type);
+    }
+    return false;
+  }
+
+  function chromeIsIdle() {
+    const element = focusedChromeElement();
+    return !element || element === document.documentElement || element === document.body ||
+      element.localName === "tab" ||
+      element.classList?.contains("tab-content");
+  }
+
+  // Dual-role Space in the browser UI. Same rule as in pages: a key pressed
+  // while Space is down (or within spaceFollowMs after) starts a chord,
+  // holding Space shows the menu. A tap on its own does
+  // nothing here, because Space has no job when nothing is focused.
+  const SPACE_HOLD_MIN_MS = 200;
+  let spacePending = null; // { held, timer }
+
+  function clearSpace() {
+    if (spacePending) clearTimeout(spacePending.timer);
+    spacePending = null;
+  }
+
+  function onKeyUp(event) {
+    if (event.key !== " ") return;
+    if (event.isTrusted) spaceDown = false;
+    // Letting go of Space ends a chord you were repeating in, unless you're
+    // halfway through one (␣ held, b, release, then d still works).
+    if (chord?.repeating && !chord.path.length) endChord();
+    if (!spacePending?.held) return;
+    clearTimeout(spacePending.timer);
+    spacePending.held = false;
+    spacePending.timer = setTimeout(clearSpace, Config.getConfig().spaceFollowMs);
+  }
+
+  function consume(event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+
+  function matchesShortcut(event, text) {
+    const shortcut = Config.parseShortcut(text);
+    if (!shortcut) return false;
+    if (event.metaKey !== shortcut.meta || event.ctrlKey !== shortcut.ctrl || event.altKey !== shortcut.alt) return false;
+    if (shortcut.shift && !event.shiftKey) return false;
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    return key === shortcut.key;
+  }
+
+  function onKeyDown(event) {
+    if (!event.isTrusted || MODIFIER_KEYS.has(event.key)) return;
+    if (event.key === " ") spaceDown = true;
+    // The palette has focus. It takes the keys it uses, the rest type.
+    if (palette?.isOpen) {
+      if (palette.handleKey(event)) consume(event);
+      return;
+    }
+    const target = event.originalTarget;
+    // Keys aimed at a page. The child actor handles those.
+    if (!target || target.localName === "browser" || target.ownerDocument !== document) return;
+
+    if (chord) {
+      consume(event);
+      if (!event.repeat) chordKey({ key: event.key, ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey });
+      return;
+    }
+    if (spacePending) {
+      consume(event);
+      if (event.key === " " && event.repeat) return; // Space is still down.
+      startChord("space");
+      chordKey({ key: event.key, ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey });
+      return;
+    }
+    if (event.defaultPrevented || event.isComposing) return;
+    if (target.closest?.("menupopup, panel")) return;
+
+    // The leader works everywhere in the UI, also while typing.
+    if (matchesShortcut(event, Config.getConfig().leader)) {
+      consume(event);
+      if (!event.repeat) startChord("leader");
+      return;
+    }
+    if (matchesShortcut(event, Config.getConfig().palette)) {
+      consume(event);
+      if (!event.repeat) openPalette(null);
+      return;
+    }
+
+    const vim = Config.getConfig().vim;
+    if (!vim || isTypingInChrome()) return;
+
+    // Ctrl-h and Ctrl-l follow the sidebar: the key that points at it moves
+    // focus into the sidebar, the other moves focus back to the page.
+    const ctrlOnly = event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+    const sidebarRight = Services.prefs.getBoolPref("zen.tabs.vertical.right-side", false);
+    if (ctrlOnly && event.code === (sidebarRight ? "KeyH" : "KeyL")) {
+      consume(event);
+      focusContent();
+      return;
+    }
+
+    if (ctrlOnly && event.code === (sidebarRight ? "KeyL" : "KeyH")) {
+      consume(event);
+      focusSidebar();
+      return;
+    }
+
+    const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+    if (event.key === " " && plain && chromeIsIdle()) {
+      consume(event);
+      if (event.repeat) return;
+      const { space, menuDelay } = Config.getConfig();
+      if (space === "leader") {
+        startChord("space");
+        return;
+      }
+      const timer = setTimeout(() => startChord("space-hold"), Math.max(SPACE_HOLD_MIN_MS, menuDelay));
+      spacePending = { held: true, timer };
+    }
+  }
+
+  // A click outside the menu, switching tabs or leaving the window ends a chord.
+  function onMouseDown(event) {
+    if (chord && !menu?.contains(event.originalTarget)) endChord();
+  }
+
+  // Focus moved somewhere else (Cmd+L, a click in the sidebar): close the
+  // palette and leave focus where it went.
+  function onFocusIn(event) {
+    if (palette?.isOpen && !palette.contains(event.originalTarget)) palette.close({ restore: false });
+  }
+
+  // Section: start
+
+  const root = window.windowRoot;
+  const observer = {
+    observe(_subject, topic) {
+      if (topic === Config.CHANGED_TOPIC) buildTree();
+      else if (topic === "browser-search-engine-modified") loadEngines();
+    },
+  };
+
+  loadStyles();
+  buildTree();
+  Config.ready().then(buildTree);
+  loadEngines().catch(error => console.error("[mantra] can't list search engines", error));
+  root.addEventListener("keydown", onKeyDown, true);
+  root.addEventListener("keyup", onKeyUp, true);
+  window.addEventListener("mousedown", onMouseDown, true);
+  window.addEventListener("focusin", onFocusIn, true);
+  window.addEventListener("deactivate", () => {
+    spaceDown = false;
+    clearSpace();
+    endChord();
+  });
+  gBrowser.tabContainer.addEventListener("TabSelect", onTabSelect);
+  Services.obs.addObserver(observer, Config.CHANGED_TOPIC);
+  Services.obs.addObserver(observer, "browser-search-engine-modified");
+
+  window.addEventListener("unload", () => {
+    endChord();
+    palette?.close({ restore: false });
+    root.removeEventListener("keydown", onKeyDown, true);
+    root.removeEventListener("keyup", onKeyUp, true);
+    clearSpace();
+    Services.obs.removeObserver(observer, Config.CHANGED_TOPIC);
+    Services.obs.removeObserver(observer, "browser-search-engine-modified");
+    delete window.mantra;
+  }, { once: true });
+})();

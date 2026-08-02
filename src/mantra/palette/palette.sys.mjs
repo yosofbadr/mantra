@@ -1,0 +1,1083 @@
+// Mantra palette. One per browser window, drawn in the browser UI.
+// Search tabs in every workspace, commands, workspaces, history and
+// bookmarks in one list. Enter runs the main action, Cmd+Enter the second,
+// Cmd+K (or → at the end of the text) lists every action for the row.
+// Two looks, from the mockup: "clean" (centered box, groups, keycaps) and
+// "terminal" (large split view, one ranked list, monospace).
+// No network code. Text from pages (titles, URLs) only ever goes into
+// textContent, never into markup.
+
+import { match } from "./fuzzy.sys.mjs";
+import * as Usage from "./usage.sys.mjs";
+import * as Sources from "./sources.sys.mjs";
+import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
+
+const HTML = "http://www.w3.org/1999/xhtml";
+const CSS_URL = "chrome://sine/content/mantra/palette/palette.css";
+const SCOPES = {
+  "@": { name: "Tabs", placeholder: "Search open tabs in every workspace…" },
+  ">": { name: "Commands", placeholder: "Search commands…" },
+  "#": { name: "History", placeholder: "Search history…" },
+  "*": { name: "Bookmarks", placeholder: "Search bookmarks…" },
+};
+const KIND_LABEL = { tab: "tab", cmd: "cmd", ws: "space", hist: "hist", book: "book", url: "url", web: "web" };
+const GLYPHS = {
+  Tabs: "▭", Find: "⌕", Workspaces: "◫", "Split view": "◨", View: "◐", Copy: "⧉",
+  "Search with": "⌕", Zen: "✦", Other: "›", Palette: "⌘",
+};
+const PLACES_DELAY_MS = 60;
+const THUMB_WIDTH = 360;
+const MINUTE_MS = 60000;
+
+export function createPalette(win, host) {
+  return new Palette(win, host);
+}
+
+function ago(ms) {
+  if (!ms) return "";
+  const minutes = Math.max(0, Math.round((Date.now() - ms) / MINUTE_MS));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1440) return `${Math.round(minutes / 60)} h ago`;
+  return `${Math.round(minutes / 1440)} d ago`;
+}
+
+function shortUrl(url) {
+  return url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+}
+
+function usageUrl(url) {
+  return url.replace(/#.*$/, "");
+}
+
+const A = (label, run, options = {}) => ({ label, run, ...options });
+
+class Palette {
+  #win;
+  #doc;
+  #host;
+  #el = null; // DOM nodes, made on first open
+  #views = [];
+  #actions = null; // { item, list, query, cursor }
+  #results = { sections: [], flat: [] };
+  #places = null; // { query, scope, rows }
+  #placesTimer = 0;
+  #placesToken = 0;
+  #thumbs = new WeakMap();
+  #thumbToken = 0;
+  #highlighted = null;
+  #restoreFocus = null;
+  #tabIds = new WeakMap();
+  #nextTabId = 1;
+
+  constructor(win, host) {
+    this.#win = win;
+    this.#doc = win.document;
+    this.#host = host;
+    Usage.load();
+    Sources.defaultEngine();
+    win.windowUtils.loadSheetUsingURIString(CSS_URL, win.windowUtils.AUTHOR_SHEET);
+  }
+
+  get isOpen() {
+    return !!this.#el && !this.#el.root.hidden;
+  }
+
+  contains(node) {
+    return !!this.#el && this.#el.root.contains(node);
+  }
+
+  // scope: null, "@", ">", "#" or "*".
+  open(scope = null) {
+    this.#build();
+    if (!this.isOpen) {
+      const focused = this.#doc.commandDispatcher.focusedElement;
+      this.#restoreFocus = !focused || focused.localName === "browser" ? null : focused;
+    }
+    this.#views = [{ root: true, scope, query: "", cursor: 0, key: null }];
+    this.#actions = null;
+    this.#places = null;
+    this.#placeBox();
+    this.#el.root.className = `zl-${this.#host.theme()}`;
+    this.#el.root.hidden = false;
+    this.#el.input.value = "";
+    this.#render();
+    this.#el.input.focus();
+    Sources.defaultEngine();
+  }
+
+  // restore: put focus back where it was before the palette opened.
+  close({ restore = true } = {}) {
+    if (!this.isOpen) return;
+    clearTimeout(this.#placesTimer);
+    this.#placesToken++;
+    this.#el.root.hidden = true;
+    this.#actions = null;
+    this.#setHighlight(null);
+    this.#views = [];
+    if (!restore) return;
+    const previous = this.#restoreFocus;
+    this.#restoreFocus = null;
+    if (previous?.isConnected) previous.focus();
+    else this.#win.gBrowser.selectedBrowser.focus();
+  }
+
+  // Called by mantra.uc.js for every key while the palette is open.
+  // Returns true if the key was used here.
+  handleKey(event) {
+    const { key } = event;
+    const meta = event.metaKey;
+    const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;
+    const view = this.#view();
+    if (this.#host.isPaletteShortcut(event)) {
+      if (!event.repeat) this.#toggleActions();
+      return true;
+    }
+    if (key === "Escape") {
+      if (this.#actions) this.#closeActions();
+      else this.#back();
+      return true;
+    }
+    if (key === "Enter") {
+      if (this.#actions) this.#runAction(this.#actionList()[this.#actions.cursor]);
+      else if (meta) this.#runSecondary();
+      else this.#runPrimary();
+      return true;
+    }
+    const down = key === "ArrowDown" || (ctrl && (key === "n" || key === "j")) || (key === "Tab" && !event.shiftKey);
+    const up = key === "ArrowUp" || (ctrl && (key === "p" || key === "k")) || (key === "Tab" && event.shiftKey);
+    if (down || up) {
+      this.#move(down ? 1 : -1);
+      return true;
+    }
+    if (key === "PageDown" || key === "PageUp") {
+      this.#move(key === "PageDown" ? 8 : -8, false);
+      return true;
+    }
+    const input = this.#actions ? this.#el.actsInput : this.#el.input;
+    const atEnd = input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
+    if (key === "ArrowRight" && !this.#actions && atEnd && !meta && !event.shiftKey) {
+      this.#openActions();
+      return true;
+    }
+    if (key === "ArrowLeft" && this.#actions && !input.value) {
+      this.#closeActions();
+      return true;
+    }
+    if (key === "Backspace" && !this.#actions && !input.value && !meta) {
+      if (view.root && view.scope) {
+        view.scope = null;
+        this.#queryChanged();
+        return true;
+      }
+      if (!view.root) {
+        this.#back();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Section: views
+
+  #view() {
+    return this.#views.at(-1);
+  }
+
+  #pushView(view) {
+    this.#views.push({ query: "", cursor: 0, key: null, ...view });
+    this.#actions = null;
+    this.#el.input.value = "";
+    this.#render();
+    this.#el.input.focus();
+  }
+
+  #back() {
+    const view = this.#view();
+    if (view.query) {
+      view.query = "";
+      this.#el.input.value = "";
+      this.#queryChanged();
+    } else if (view.root && view.scope) {
+      view.scope = null;
+      this.#queryChanged();
+    } else if (this.#views.length > 1) {
+      this.#views.pop();
+      this.#el.input.value = this.#view().query;
+      this.#render();
+    } else {
+      this.close();
+    }
+  }
+
+  #onInput() {
+    const view = this.#view();
+    let value = this.#el.input.value;
+    if (view.root && !view.scope && SCOPES[value[0]]) {
+      view.scope = value[0];
+      value = value.slice(1).trimStart();
+      this.#el.input.value = value;
+    }
+    view.query = value;
+    this.#queryChanged();
+  }
+
+  #queryChanged() {
+    const view = this.#view();
+    view.cursor = 0;
+    view.key = null;
+    this.#render();
+  }
+
+  // Section: results
+
+  #tabId(tab) {
+    let id = this.#tabIds.get(tab);
+    if (!id) {
+      id = this.#nextTabId++;
+      this.#tabIds.set(tab, id);
+    }
+    return id;
+  }
+
+  #tabItem({ tab, essential, ws }, extra = {}) {
+    const win = this.#win;
+    const url = Sources.tabUrl(tab);
+    const current = tab === win.gBrowser.selectedTab;
+    const place = essential ? "Essentials" : ws?.name ?? "";
+    return {
+      key: `tab:${this.#tabId(tab)}`,
+      usage: `tab:${usageUrl(url)}`,
+      kind: "tab",
+      title: tab.label || url,
+      sub: shortUrl(url),
+      icon: Sources.iconForTab(win, tab),
+      glyph: "▭",
+      acc: current ? `current · ${place}` : place,
+      tab,
+      ws,
+      essential,
+      actions: () => this.#tabActions(tab, current),
+      ...extra,
+    };
+  }
+
+  #tabActions(tab, current) {
+    const win = this.#win;
+    const url = Sources.tabUrl(tab);
+    const list = [A("Switch to tab", () => Sources.switchToTab(win, tab), { hint: "↵" })];
+    if (!current) {
+      list.push(A("Open in split view", () => this.#toastError(Sources.splitWithSelected(win, tab)), { hint: "⌘↵" }));
+    }
+    if (!tab.hasAttribute("zen-essential") && Sources.workspaces(win).length > 1) {
+      list.push(A("Move to workspace…", () => this.#pushView(this.#moveView(tab)), { flow: true }));
+    }
+    list.push(
+      A(tab.pinned ? "Unpin tab" : "Pin tab", () => (tab.pinned ? win.gBrowser.unpinTab(tab) : win.gBrowser.pinTab(tab)), { keep: true }),
+      A(tab.muted ? "Unmute tab" : "Mute tab", () => tab.toggleMuteAudio(), { keep: true }),
+      A("Copy URL", () => this.#copy(url)),
+      A("Copy as Markdown link", () => this.#copy(`[${tab.label}](${url})`)),
+      A("Duplicate tab", () => (win.gBrowser.selectedTab = win.gBrowser.duplicateTab(tab))),
+      A("Close tab", () => win.gBrowser.removeTab(tab, { animate: true }), { keep: true, danger: true }),
+    );
+    return list;
+  }
+
+  #moveView(tab) {
+    const win = this.#win;
+    return {
+      crumb: `Move "${(tab.label || "tab").slice(0, 24)}"`,
+      placeholder: "Pick a workspace…",
+      empty: "No other workspace.",
+      items: query => this.#filter(query, Sources.workspaces(win)
+        .filter(ws => ws.id !== tab.getAttribute("zen-workspace-id"))
+        .map(ws => this.#workspaceItem(ws, {
+          acc: ws.active ? "current" : "",
+          actions: () => [A("Move here", () => {
+            Sources.moveTab(win, tab, ws.id);
+            this.#host.toast(`Moved to ${ws.name}`);
+          }, { hint: "↵" })],
+        }))),
+    };
+  }
+
+  #workspaceItem(ws, extra = {}) {
+    const win = this.#win;
+    const image = ws.icon.includes(":") ? ws.icon : "";
+    return {
+      key: `ws:${ws.id}`,
+      usage: `ws:${ws.id}`,
+      kind: "ws",
+      title: ws.name,
+      sub: "Workspace",
+      icon: image,
+      glyph: image ? "" : ws.icon || "◫",
+      color: ws.color,
+      acc: ws.active ? "current" : "",
+      ws,
+      actions: () => [
+        A("Switch to workspace", () => Sources.switchWorkspace(win, ws.id), { hint: "↵" }),
+        A("Move current tab here", () => {
+          Sources.moveTab(win, win.gBrowser.selectedTab, ws.id);
+          this.#host.toast(`Moved to ${ws.name}`);
+        }, { hint: "⌘↵" }),
+      ],
+      ...extra,
+    };
+  }
+
+  #commandItems() {
+    const out = [];
+    const zenCommands = new Set();
+    for (const command of this.#host.commands()) {
+      if (command.hidden) continue;
+      if (command.zen) zenCommands.add(command.zen);
+      out.push({
+        key: `cmd:${command.id}`,
+        usage: `cmd:${command.id}`,
+        kind: "cmd",
+        title: command.label,
+        sub: command.group,
+        glyph: GLYPHS[command.group] ?? "›",
+        chord: this.#host.chordFor(command.id),
+        command,
+        actions: () => [
+          A("Run command", () => this.#host.runCommand(command), { hint: "↵" }),
+          A("Copy command id", () => this.#copy(command.id)),
+        ],
+      });
+    }
+    for (const action of this.#host.zenActions()) {
+      if (zenCommands.has(action.commandId)) continue;
+      out.push({
+        key: `zen:${action.commandId}`,
+        usage: `cmd:zen:${action.commandId}`,
+        kind: "cmd",
+        title: action.label,
+        sub: "Zen",
+        icon: action.icon || "",
+        glyph: "✦",
+        actions: () => [A("Run command", () => this.#host.runZenAction(action), { hint: "↵" })],
+      });
+    }
+    return out;
+  }
+
+  #placeItem(row) {
+    const win = this.#win;
+    const kind = row.bookmarked ? "book" : "hist";
+    return {
+      key: `${kind}:${row.url}`,
+      usage: `url:${usageUrl(row.url)}`,
+      kind,
+      title: row.title || shortUrl(row.url),
+      sub: shortUrl(row.url),
+      icon: Sources.pageIcon(row.url),
+      glyph: row.bookmarked ? "★" : "◷",
+      acc: row.bookmarked ? "bookmark" : ago(row.lastVisit),
+      row,
+      actions: () => [
+        A("Open in new tab", () => Sources.openUrl(win, row.url, "tab"), { hint: "↵" }),
+        A("Open in this tab", () => Sources.openUrl(win, row.url, "current"), { hint: "⌘↵" }),
+        A("Open in split view", () => Sources.openUrl(win, row.url, "split")),
+        A("Copy URL", () => this.#copy(row.url)),
+        A("Copy as Markdown link", () => this.#copy(`[${row.title || row.url}](${row.url})`)),
+      ],
+    };
+  }
+
+  #urlItem(url) {
+    const win = this.#win;
+    return {
+      key: "url",
+      usage: null,
+      kind: "url",
+      title: `Open ${shortUrl(url)}`,
+      sub: url,
+      glyph: "↗",
+      acc: "URL",
+      url,
+      actions: () => [
+        A("Open in new tab", () => Sources.openUrl(win, url, "tab"), { hint: "↵" }),
+        A("Open in this tab", () => Sources.openUrl(win, url, "current"), { hint: "⌘↵" }),
+        A("Open in split view", () => Sources.openUrl(win, url, "split")),
+        A("Copy URL", () => this.#copy(url)),
+      ],
+    };
+  }
+
+  #webItem(query) {
+    const win = this.#win;
+    const engine = Sources.cachedEngine();
+    if (!engine) return null;
+    const run = where => () => Sources.webSearch(win, query, where);
+    return {
+      key: "web",
+      usage: null,
+      kind: "web",
+      title: `Search ${engine.name} for "${query}"`,
+      sub: engine.name,
+      glyph: "⌕",
+      acc: "web",
+      engineName: engine.name,
+      query,
+      actions: () => [
+        A("Search in new tab", run("tab"), { hint: "↵" }),
+        A("Search in this tab", run("current"), { hint: "⌘↵" }),
+        A("Search in split view", run("split")),
+      ],
+    };
+  }
+
+  #filter(query, items) {
+    if (!query.trim()) return items;
+    return items
+      .map(item => {
+        const found = match(query, item.title, item.sub || "");
+        return found ? { ...item, positions: found.positions, score: found.score } : null;
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.score - a.score);
+  }
+
+  #recency(tab) {
+    const minutes = (Date.now() - (tab.lastAccessed || 0)) / MINUTE_MS;
+    return minutes < 10 ? 4 : minutes < 60 ? 2 : minutes < 1440 ? 1 : 0;
+  }
+
+  #emptyResults(scope) {
+    const win = this.#win;
+    const allTabs = Sources.tabs(win);
+    if (scope === "@") {
+      const groups = [{ title: "Essentials", items: allTabs.filter(t => t.essential) }];
+      for (const ws of Sources.workspaces(win)) groups.push({ title: ws.name, items: allTabs.filter(t => t.ws?.id === ws.id) });
+      return groups.map(group => ({ title: group.title, items: group.items.map(t => this.#tabItem(t)) }));
+    }
+    if (scope === ">") {
+      const items = this.#commandItems();
+      const groups = [...new Set(items.map(i => i.sub))];
+      return groups.map(title => ({ title, items: items.filter(i => i.sub === title) }));
+    }
+    if (scope === "#" || scope === "*") {
+      return [{ title: SCOPES[scope].name, items: this.#placesFor("", scope).map(row => this.#placeItem(row)) }];
+    }
+    const current = win.gBrowser.selectedTab;
+    const recent = allTabs
+      .filter(t => t.tab !== current)
+      .sort((a, b) => (b.tab.lastAccessed || 0) - (a.tab.lastAccessed || 0))
+      .slice(0, 6)
+      .map(t => this.#tabItem(t));
+    const commands = this.#commandItems();
+    let suggested = commands.filter(c => Usage.count(c.usage) > 0).sort((a, b) => Usage.bonus(b.usage) - Usage.bonus(a.usage));
+    if (suggested.length < 5) {
+      for (const id of ["tab.reopen", "split.vertical", "copy.url", "ui.compact", "tab.duplicate"]) {
+        const item = commands.find(c => c.key === `cmd:${id}`);
+        if (item && !suggested.includes(item)) suggested.push(item);
+      }
+    }
+    return [
+      { title: "Recent tabs", items: recent },
+      { title: "Suggested commands", items: suggested.slice(0, 5) },
+    ];
+  }
+
+  #placesFor(query, scope) {
+    const places = this.#places;
+    return places && places.query === query && places.scope === scope ? places.rows : [];
+  }
+
+  #rootResults(query, scope, grouped) {
+    if (!query.trim()) return { sections: this.#emptyResults(scope), empty: scope ? `No ${SCOPES[scope].name.toLowerCase()} yet.` : "" };
+    const win = this.#win;
+    const want = kind => !scope || { "@": ["tab"], ">": ["cmd", "ws"], "#": ["hist", "book"], "*": ["book"] }[scope].includes(kind);
+    const scored = [];
+    const openUrls = new Set();
+    if (want("tab")) {
+      const current = win.gBrowser.selectedTab;
+      for (const entry of Sources.tabs(win)) {
+        const item = this.#tabItem(entry);
+        openUrls.add(usageUrl(Sources.tabUrl(entry.tab)));
+        const found = match(query, item.title, `${item.sub} ${item.acc}`);
+        if (!found) continue;
+        const score = found.score + 8 + this.#recency(entry.tab) + Usage.bonus(item.usage) - (entry.tab === current ? 4 : 0);
+        scored.push({ group: "Tabs", score, item: { ...item, positions: found.positions } });
+      }
+    }
+    if (want("cmd")) {
+      for (const item of this.#commandItems()) {
+        const found = match(query, item.title, item.sub);
+        if (found) scored.push({ group: "Commands", score: found.score + 5 + Usage.bonus(item.usage), item: { ...item, positions: found.positions } });
+      }
+    }
+    if (want("ws")) {
+      for (const ws of Sources.workspaces(win)) {
+        const item = this.#workspaceItem(ws, { title: `Go to ${ws.name}` });
+        const found = match(query, item.title, "workspace space");
+        if (found) scored.push({ group: "Workspaces", score: found.score + 4 + Usage.bonus(item.usage), item: { ...item, positions: found.positions } });
+      }
+    }
+    if (want("hist") || want("book")) {
+      for (const row of this.#placesFor(query, scope)) {
+        if (openUrls.has(usageUrl(row.url))) continue;
+        const item = this.#placeItem(row);
+        const found = match(query, item.title, row.url) ?? { score: 1, positions: [] };
+        const score = found.score + Math.log2(row.visits + 1) + (row.bookmarked ? 2 : 0) + Usage.bonus(item.usage);
+        scored.push({ group: row.bookmarked ? "Bookmarks" : "History", score, item: { ...item, positions: found.positions } });
+      }
+    }
+    scored.sort((a, b) => b.score - a.score);
+
+    const url = scope ? null : Sources.fixupUrl(query);
+    const top = url ? [this.#urlItem(url)] : [];
+    const web = scope ? null : this.#webItem(query.trim());
+    const sections = [];
+    if (grouped) {
+      let rest = scored;
+      if (!top.length && scored.length) {
+        top.push(scored[0].item);
+        rest = scored.slice(1);
+      }
+      sections.push({ title: "Top hit", items: top });
+      const limits = { Tabs: 8, Commands: 6, Workspaces: 3, Bookmarks: 5, History: 6 };
+      for (const [group, limit] of Object.entries(limits)) {
+        sections.push({ title: group, items: rest.filter(x => x.group === group).slice(0, limit).map(x => x.item) });
+      }
+    } else {
+      sections.push({ title: null, items: [...top, ...scored.slice(0, 40).map(x => x.item)] });
+    }
+    if (web) sections.push({ title: "Web", items: [web] });
+    return { sections, empty: "Nothing matches." };
+  }
+
+  #computeResults() {
+    const view = this.#view();
+    let result;
+    if (view.root) result = this.#rootResults(view.query, view.scope, this.#host.theme() === "clean");
+    else result = { sections: [{ title: null, items: view.items(view.query) }], empty: view.empty };
+    result.sections = result.sections.filter(s => s.items.length);
+    result.flat = result.sections.flatMap(s => s.items);
+    if (view.key) {
+      const index = result.flat.findIndex(item => item.key === view.key);
+      if (index >= 0) view.cursor = index;
+    }
+    view.cursor = Math.max(0, Math.min(view.cursor, result.flat.length - 1));
+    view.key = result.flat[view.cursor]?.key ?? null;
+    this.#results = result;
+    this.#schedulePlaces();
+  }
+
+  #schedulePlaces() {
+    const view = this.#view();
+    if (!view.root || view.scope === "@" || view.scope === ">") return;
+    const query = view.query.trim();
+    const scope = view.scope;
+    if (!query && !scope) return;
+    const places = this.#places;
+    if (places && places.query === view.query && places.scope === scope) return;
+    clearTimeout(this.#placesTimer);
+    const token = ++this.#placesToken;
+    this.#placesTimer = setTimeout(async () => {
+      let rows = [];
+      try {
+        rows = await Sources.searchPlaces(query, scope, query ? 30 : 40);
+      } catch (error) {
+        console.error("[mantra] history search failed", error);
+      }
+      if (token !== this.#placesToken || !this.isOpen) return;
+      this.#places = { query: view.query, scope, rows };
+      this.#render();
+    }, PLACES_DELAY_MS);
+  }
+
+  // Section: running
+
+  #current() {
+    return this.#results.flat[this.#view()?.cursor ?? 0] ?? null;
+  }
+
+  #runPrimary() {
+    const item = this.#current();
+    if (item) this.#exec(item, item.actions()[0]);
+  }
+
+  #runSecondary() {
+    const item = this.#current();
+    if (!item) return;
+    const list = item.actions();
+    this.#exec(item, list.find(a => a.hint === "⌘↵") ?? list[0]);
+  }
+
+  #runAction(action) {
+    if (action && this.#actions) this.#exec(this.#actions.item, action);
+  }
+
+  #exec(item, action) {
+    if (!action) return;
+    if (item.usage) Usage.record(item.usage);
+    const report = error => {
+      console.error("[mantra] palette action failed", action.label, error);
+      this.#host.toast(`Couldn't ${action.label.toLowerCase()}`);
+    };
+    const run = () => {
+      try {
+        const result = action.run();
+        if (result?.catch) result.catch(report);
+      } catch (error) {
+        report(error);
+      }
+    };
+    if (action.flow) {
+      run();
+      return;
+    }
+    if (action.keep) {
+      run();
+      this.#actions = null;
+      // Let Firefox finish closing or pinning before we list tabs again.
+      setTimeout(() => this.isOpen && this.#render(), 0);
+      this.#render();
+      return;
+    }
+    this.close();
+    run();
+  }
+
+  #copy(text) {
+    Sources.copy(text);
+    this.#host.toast("Copied");
+  }
+
+  #toastError(message) {
+    if (message) this.#host.toast(message);
+  }
+
+  #move(step, wrap = true) {
+    if (this.#actions) {
+      const count = this.#actionList().length;
+      if (!count) return;
+      this.#actions.cursor = (this.#actions.cursor + step + count) % count;
+      this.#renderActions();
+      return;
+    }
+    const count = this.#results.flat.length;
+    if (!count) return;
+    const view = this.#view();
+    let next = view.cursor + step;
+    if (wrap) next = (next + count) % count;
+    else next = Math.max(0, Math.min(count - 1, next));
+    view.cursor = next;
+    view.key = this.#results.flat[next].key;
+    this.#renderCursor();
+  }
+
+  // Section: actions panel
+
+  #toggleActions() {
+    if (this.#actions) this.#closeActions();
+    else this.#openActions();
+  }
+
+  #openActions() {
+    const item = this.#current();
+    if (!item) return;
+    this.#actions = { item, list: item.actions(), query: "", cursor: 0 };
+    this.#el.actsInput.value = "";
+    this.#renderActions();
+    this.#el.actsInput.focus();
+  }
+
+  #closeActions() {
+    this.#actions = null;
+    this.#renderActions();
+    this.#el.input.focus();
+  }
+
+  #actionList() {
+    const actions = this.#actions;
+    if (!actions) return [];
+    const query = actions.query.trim();
+    if (!query) return actions.list;
+    return actions.list
+      .map(action => ({ action, found: match(query, action.label) }))
+      .filter(x => x.found)
+      .map(x => ({ ...x.action, positions: x.found.positions }));
+  }
+
+  // Section: DOM
+
+  #make(tag, className, text) {
+    const node = this.#doc.createElementNS(HTML, tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  #build() {
+    if (this.#el) return;
+    const m = (tag, cls, text) => this.#make(tag, cls, text);
+    const root = m("div");
+    root.id = "zl-pal";
+    root.hidden = true;
+    const back = m("div", "zp-back");
+    const box = m("div", "zp-box");
+    const head = m("div", "zp-head");
+    const crumbs = m("span", "zp-crumbs");
+    const scope = m("span", "zp-scope");
+    const input = m("input", "zp-input");
+    input.setAttribute("spellcheck", "false");
+    input.setAttribute("autocomplete", "off");
+    const count = m("span", "zp-count");
+    head.append(crumbs, scope, input, count);
+    const body = m("div", "zp-body");
+    const listBox = m("div", "zp-listbox");
+    const list = m("div", "zp-list");
+    listBox.append(list);
+    const prevBox = m("div", "zp-prevbox");
+    prevBox.dataset.title = "Preview";
+    const prev = m("div", "zp-prev");
+    prevBox.append(prev);
+    const acts = m("div", "zp-acts");
+    acts.hidden = true;
+    const actsTitle = m("div", "zp-acts-title");
+    const actsList = m("div", "zp-acts-list");
+    const actsInput = m("input", "zp-acts-input");
+    actsInput.setAttribute("placeholder", "Search actions…");
+    actsInput.setAttribute("spellcheck", "false");
+    acts.append(actsTitle, actsList, actsInput);
+    body.append(listBox, prevBox, acts);
+    const foot = m("div", "zp-foot");
+    box.append(head, body, foot);
+    root.append(back, box);
+    this.#doc.documentElement.appendChild(root);
+    this.#el = { root, box, head, crumbs, scope, input, count, listBox, list, prevBox, prev, acts, actsTitle, actsList, actsInput, foot };
+
+    input.addEventListener("input", () => this.#onInput());
+    actsInput.addEventListener("input", () => {
+      this.#actions.query = actsInput.value;
+      this.#actions.cursor = 0;
+      this.#renderActions();
+    });
+    back.addEventListener("mousedown", event => {
+      event.preventDefault();
+      this.close();
+    });
+    // Clicks keep focus in the text field.
+    for (const node of [list, actsList, foot]) node.addEventListener("mousedown", event => event.preventDefault());
+    list.addEventListener("mousemove", event => {
+      const row = event.target.closest?.(".zp-row");
+      if (!row || this.#actions) return;
+      const index = Number(row.dataset.index);
+      if (index === this.#view().cursor) return;
+      this.#view().cursor = index;
+      this.#view().key = this.#results.flat[index]?.key ?? null;
+      this.#renderCursor(false);
+    });
+    list.addEventListener("click", event => {
+      const row = event.target.closest?.(".zp-row");
+      if (!row) return;
+      this.#view().cursor = Number(row.dataset.index);
+      if (event.metaKey) this.#runSecondary();
+      else this.#runPrimary();
+    });
+    list.addEventListener("contextmenu", event => {
+      const row = event.target.closest?.(".zp-row");
+      event.preventDefault();
+      if (!row) return;
+      this.#view().cursor = Number(row.dataset.index);
+      this.#renderCursor(false);
+      this.#openActions();
+    });
+    actsList.addEventListener("click", event => {
+      const row = event.target.closest?.(".zp-act");
+      if (row) this.#runAction(this.#actionList()[Number(row.dataset.index)]);
+    });
+    foot.addEventListener("click", event => {
+      if (event.target.closest?.(".zp-actbtn")) this.#toggleActions();
+    });
+  }
+
+  // Leave the sidebar visible, so the highlighted tab shows.
+  #placeBox() {
+    const win = this.#win;
+    let left = 0;
+    let right = 0;
+    const toolbox = win.gNavToolbox;
+    const rect = toolbox?.getBoundingClientRect();
+    const vertical = win.document.documentElement.hasAttribute("zen-sidebar-expanded") || rect?.height > rect?.width;
+    if (rect && vertical && rect.width > 0 && rect.width < win.innerWidth / 2) {
+      if (rect.left < win.innerWidth / 2) left = Math.max(0, rect.right);
+      else right = Math.max(0, win.innerWidth - rect.left);
+    }
+    this.#el.root.style.setProperty("--zp-l", `${left}px`);
+    this.#el.root.style.setProperty("--zp-r", `${right}px`);
+  }
+
+  #render() {
+    if (!this.isOpen) return;
+    const theme = this.#host.theme();
+    this.#el.root.className = `zl-${theme}`;
+    this.#computeResults();
+    const view = this.#view();
+    const el = this.#el;
+
+    el.crumbs.replaceChildren(...this.#views.filter(v => v.crumb).map(v => this.#make("span", "zp-crumb", v.crumb)));
+    el.scope.hidden = !view.scope;
+    el.scope.textContent = view.scope ? (theme === "terminal" ? view.scope : SCOPES[view.scope].name) : "";
+    el.input.setAttribute("placeholder", view.placeholder ?? (view.scope ? SCOPES[view.scope].placeholder : "Search tabs, commands, history, or type a URL…"));
+    el.head.dataset.title = this.#views.length > 1 ? "Step" : "Find";
+    el.count.textContent = theme === "terminal" && view.query ? `${this.#results.flat.length}` : "";
+    el.listBox.dataset.title = view.scope ? SCOPES[view.scope].name : "Results";
+
+    el.list.replaceChildren();
+    let index = 0;
+    for (const section of this.#results.sections) {
+      if (section.title && theme === "clean") el.list.appendChild(this.#make("div", "zp-sec", section.title));
+      for (const item of section.items) el.list.appendChild(this.#row(item, index++));
+    }
+    if (!this.#results.flat.length) {
+      const text = view.query || !view.root ? this.#results.empty || "Nothing matches." : this.#results.empty;
+      if (text) el.list.appendChild(this.#make("div", "zp-empty", text));
+    }
+    this.#renderCursor();
+    this.#renderActions();
+  }
+
+  #row(item, index) {
+    const row = this.#make("div", "zp-row");
+    row.dataset.index = index;
+    if (item.kind === "tab" && item.tab === this.#win.gBrowser.selectedTab) row.classList.add("zp-current");
+    const kind = this.#make("span", `zp-kind k-${item.kind}`, KIND_LABEL[item.kind] ?? item.kind);
+    row.append(kind, this.#icon(item, "zp-icon"), this.#marked(item.title, item.positions, "zp-title"));
+    if (item.sub) row.appendChild(this.#make("span", "zp-sub", item.sub));
+    const acc = this.#make("span", "zp-acc");
+    if (item.chord) {
+      for (const part of item.chord) acc.appendChild(this.#make("kbd", "", part));
+    } else if (item.acc) {
+      if (item.color) {
+        const dot = this.#make("span", "zp-dot");
+        dot.style.background = item.color;
+        acc.appendChild(dot);
+      }
+      acc.appendChild(this.#make("span", "", item.acc));
+    }
+    row.appendChild(acc);
+    return row;
+  }
+
+  #icon(item, className) {
+    const box = this.#make("span", className);
+    if (item.icon) {
+      const img = this.#make("img");
+      img.setAttribute("alt", "");
+      img.addEventListener("error", () => {
+        img.remove();
+        box.textContent = item.glyph || "";
+      }, { once: true });
+      img.src = item.icon;
+      box.appendChild(img);
+    } else {
+      box.textContent = item.glyph || "";
+    }
+    return box;
+  }
+
+  #marked(text, positions, className) {
+    const node = this.#make("span", className);
+    if (!positions?.length) {
+      node.textContent = text;
+      return node;
+    }
+    const marks = new Set(positions);
+    let run = "";
+    let marked = false;
+    const flush = () => {
+      if (!run) return;
+      node.appendChild(marked ? this.#make("b", "", run) : this.#doc.createTextNode(run));
+      run = "";
+    };
+    for (let i = 0; i < text.length; i++) {
+      const isMarked = marks.has(i);
+      if (isMarked !== marked) {
+        flush();
+        marked = isMarked;
+      }
+      run += text[i];
+    }
+    flush();
+    return node;
+  }
+
+  #renderCursor(scroll = true) {
+    const view = this.#view();
+    for (const row of this.#el.list.querySelectorAll(".zp-row.cur")) row.classList.remove("cur");
+    const row = this.#el.list.querySelector(`.zp-row[data-index="${view.cursor}"]`);
+    if (row) {
+      row.classList.add("cur");
+      if (scroll) row.scrollIntoView({ block: "nearest" });
+    }
+    const item = this.#current();
+    this.#setHighlight(item?.kind === "tab" ? item.tab : null);
+    this.#renderPreview(item);
+    this.#renderFoot(item);
+  }
+
+  #setHighlight(tab) {
+    if (this.#highlighted === tab) return;
+    this.#highlighted?.removeAttribute("zl-palette-target");
+    this.#highlighted = tab;
+    tab?.setAttribute("zl-palette-target", "true");
+  }
+
+  #renderFoot(item) {
+    const foot = this.#el.foot;
+    foot.replaceChildren();
+    const m = (tag, cls, text) => this.#make(tag, cls, text);
+    const list = item ? item.actions() : [];
+    const primary = list[0]?.label;
+    const secondary = list.find(a => a.hint === "⌘↵")?.label;
+    if (this.#host.theme() === "terminal") {
+      const hint = (keys, text) => {
+        const span = m("span");
+        span.append(m("b", "", keys), this.#doc.createTextNode(` ${text}`));
+        foot.appendChild(span);
+      };
+      if (primary) hint("↵", primary.toLowerCase());
+      if (secondary) hint("⌘↵", secondary.toLowerCase());
+      hint("⌘K", "actions");
+      hint("esc", "back");
+      hint("⌃n ⌃p", "move");
+      hint("@ > # *", "tabs cmds hist bkm");
+      return;
+    }
+    foot.appendChild(m("span", "zp-brand", "Mantra"));
+    if (primary) {
+      const span = m("span", "zp-primary", primary);
+      span.appendChild(m("kbd", "", "↵"));
+      foot.appendChild(span);
+      foot.appendChild(m("span", "zp-vr"));
+    }
+    const button = m("span", "zp-actbtn", "Actions");
+    button.append(m("kbd", "", "⌘"), m("kbd", "", "K"));
+    foot.appendChild(button);
+  }
+
+  #renderActions() {
+    const el = this.#el;
+    const actions = this.#actions;
+    el.acts.hidden = !actions;
+    el.root.toggleAttribute("actions-open", !!actions);
+    if (!actions) return;
+    el.actsTitle.textContent = actions.item.title;
+    el.acts.dataset.title = `Actions · ${actions.item.title}`;
+    const list = this.#actionList();
+    actions.cursor = Math.max(0, Math.min(actions.cursor, list.length - 1));
+    el.actsList.replaceChildren();
+    list.forEach((action, index) => {
+      const row = this.#make("div", "zp-act");
+      row.dataset.index = index;
+      if (index === actions.cursor) row.classList.add("cur");
+      if (action.danger) row.classList.add("danger");
+      row.appendChild(this.#marked(action.label, action.positions, "zp-act-label"));
+      if (action.hint) row.appendChild(this.#make("kbd", "zp-hint", action.hint));
+      el.actsList.appendChild(row);
+    });
+    if (!list.length) el.actsList.appendChild(this.#make("div", "zp-empty", "No action matches."));
+    el.actsList.querySelector(".zp-act.cur")?.scrollIntoView({ block: "nearest" });
+  }
+
+  // Section: preview
+
+  #renderPreview(item) {
+    const prev = this.#el.prev;
+    prev.replaceChildren();
+    if (!item) return;
+    const m = (tag, cls, text) => this.#make(tag, cls, text);
+    const pv = m("div", "zp-pv");
+    const meta = m("dl", "zp-meta");
+    const add = (label, value) => {
+      if (!value) return;
+      meta.append(m("dt", "", label), typeof value === "string" ? m("dd", "", value) : value);
+    };
+
+    if (item.kind === "tab") {
+      const tab = item.tab;
+      const thumb = m("div", "zp-thumb");
+      pv.appendChild(thumb);
+      this.#fillThumb(tab, thumb, item);
+      pv.append(m("div", "zp-pv-title", item.title), m("div", "zp-pv-url", Sources.tabUrl(tab)));
+      const where = m("dd");
+      if (item.ws?.color) {
+        const dot = m("span", "zp-dot");
+        dot.style.background = item.ws.color;
+        where.appendChild(dot);
+      }
+      where.appendChild(this.#doc.createTextNode(item.essential ? "Essentials" : item.ws?.name ?? "This window"));
+      add("Workspace", where);
+      const state = [
+        tab === this.#win.gBrowser.selectedTab && "current tab",
+        tab.pinned && !item.essential && "pinned",
+        tab.hasAttribute("soundplaying") && "playing sound",
+        tab.muted && "muted",
+        tab.hasAttribute("pending") && "not loaded",
+        tab.splitView && "in split view",
+      ].filter(Boolean).join(", ");
+      add("State", state);
+      add("Last used", tab === this.#win.gBrowser.selectedTab ? "now" : ago(tab.lastAccessed));
+    } else if (item.kind === "cmd") {
+      pv.append(this.#icon(item, "zp-bigicon"), m("div", "zp-pv-title", item.title));
+      add("Group", item.sub);
+      if (item.chord) {
+        const keys = m("dd");
+        for (const part of item.chord) keys.appendChild(m("kbd", "", part));
+        add("Keys", keys);
+      }
+      const used = Usage.count(item.usage);
+      add("Used here", used ? `${used} time${used === 1 ? "" : "s"}` : "not yet");
+      add("Id", item.command?.id ?? item.key.replace(/^zen:/, ""));
+    } else if (item.kind === "ws") {
+      pv.append(this.#icon(item, "zp-bigicon"), m("div", "zp-pv-title", item.ws.name));
+      const count = Sources.tabs(this.#win).filter(t => t.ws?.id === item.ws.id).length;
+      add("Tabs", String(count));
+      if (item.ws.active) add("State", "current workspace");
+    } else if (item.kind === "hist" || item.kind === "book") {
+      const row = item.row;
+      pv.append(this.#icon(item, "zp-bigicon"), m("div", "zp-pv-title", item.title), m("div", "zp-pv-url", row.url));
+      add("Kind", row.bookmarked ? "Bookmark" : "History");
+      add("Visits", row.visits ? String(row.visits) : "");
+      add("Last visit", ago(row.lastVisit));
+    } else if (item.kind === "url") {
+      pv.append(this.#icon(item, "zp-bigicon"), m("div", "zp-pv-title", "Open address"), m("div", "zp-pv-url", item.url));
+    } else if (item.kind === "web") {
+      pv.append(this.#icon(item, "zp-bigicon"), m("div", "zp-pv-title", item.query));
+      add("Engine", item.engineName);
+      add("Note", "Sent to the search engine only when you pick this row.");
+    }
+    if (meta.childNodes.length) pv.appendChild(meta);
+    prev.appendChild(pv);
+  }
+
+  // The box may not be in the page yet when this runs (a cached picture
+  // needs no wait), so a newer preview is detected with a token instead.
+  async #fillThumb(tab, box, item) {
+    const token = ++this.#thumbToken;
+    const cached = this.#thumbs.get(tab);
+    const fresh = cached && Date.now() - cached.at < 5000;
+    let bitmap = fresh ? cached.bitmap : null;
+    if (!fresh) {
+      bitmap = await Sources.snapshot(tab, THUMB_WIDTH);
+      if (bitmap) this.#thumbs.set(tab, { bitmap, at: Date.now() });
+    }
+    if (token !== this.#thumbToken) return;
+    if (!bitmap) {
+      box.classList.add("zp-nothumb");
+      box.appendChild(this.#icon(item, "zp-bigicon"));
+      if (tab.hasAttribute("pending")) box.appendChild(this.#make("span", "zp-nothumb-text", "Not loaded"));
+      return;
+    }
+    const canvas = this.#make("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext("2d").drawImage(bitmap, 0, 0);
+    box.appendChild(canvas);
+  }
+}

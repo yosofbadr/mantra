@@ -1,0 +1,69 @@
+// Mantra parent actor. This is the trust boundary. Content processes can
+// only ask for the things below, and only for the tab the user is looking at
+// in the focused window:
+//   Mantra:Run    one of four fixed command names
+//   Mantra:Chord  start a chord ("leader", "space", or "space-hold",
+//                    which shows the menu right away)
+//   Mantra:Key    the next key of a chord the browser window has accepted
+// The parent answers Mantra:ChordEnd so the page gets its keys back.
+// The browser window can also hand a running chord to this page with
+// continueChord(), when a command switched to this tab while Space is held.
+
+const ALLOWED = new Set(["toggle-sidebar", "commands", "focus-sidebar", "palette"]);
+const SOURCES = new Set(["leader", "space", "space-hold"]);
+const MAX_KEY_LENGTH = 20; // Longest named key we care about is "ArrowRight".
+
+export class MantraParent extends JSWindowActorParent {
+  receiveMessage({ name, data }) {
+    const win = this.#window();
+    if (name === "Mantra:Run") {
+      const command = data?.command;
+      if (!win || typeof command !== "string" || !ALLOWED.has(command)) return;
+      this.#call(() => win.mantra.run(command));
+    } else if (name === "Mantra:Chord") {
+      if (!win || !SOURCES.has(data?.source)) return this.#endChord();
+      this.#call(() => win.mantra.startChord(data.source, () => this.#endChord()));
+    } else if (name === "Mantra:Key") {
+      const key = data?.key;
+      if (!win || typeof key !== "string" || !key || key.length > MAX_KEY_LENGTH) return this.#endChord();
+      if (!win.mantra.chordKey({ key, ctrl: !!data.ctrl, alt: !!data.alt, meta: !!data.meta })) this.#endChord();
+    }
+  }
+
+  // Called by the browser window. Tells the page to forward its keys to the
+  // running chord. Returns the function that ends it for this page.
+  continueChord() {
+    this.sendAsyncMessage("Mantra:ChordContinue");
+    return () => this.#endChord();
+  }
+
+  // The browser window for this frame, if it is the selected tab of the
+  // focused window and Mantra is loaded there.
+  #window() {
+    // topChromeWindow, not embedderElement.ownerGlobal: the latter is null
+    // here for pages in content processes.
+    const top = this.browsingContext?.top;
+    const win = top?.topChromeWindow ?? top?.embedderElement?.ownerGlobal ?? null;
+    if (!win || win.closed || !win.gBrowser || !win.mantra) return null;
+    if (!top || top !== win.gBrowser.selectedBrowser?.browsingContext) return null;
+    if (Services.focus.activeWindow !== win) return null;
+    return win;
+  }
+
+  #endChord() {
+    try {
+      this.sendAsyncMessage("Mantra:ChordEnd");
+    } catch {
+      // The page is gone.
+    }
+  }
+
+  #call(fn) {
+    try {
+      fn();
+    } catch (error) {
+      console.error("[mantra] command failed", error);
+      this.#endChord();
+    }
+  }
+}
