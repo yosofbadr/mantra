@@ -112,7 +112,7 @@ export function playingTabs(win) {
   return allTabs(win).filter(t => t.hasAttribute("soundplaying"));
 }
 
-function siteOf(tab) {
+export function siteOf(tab) {
   try {
     const url = tab.linkedBrowser?.currentURI?.spec ?? "";
     if (!/^https?:/.test(url)) return "";
@@ -164,9 +164,9 @@ export function sortTabs(win, by) {
   return sorted.length;
 }
 
-// One folder per site that has two or more unpinned tabs. Returns
-// { folders } with the folders it made.
-export function groupBySite(win) {
+// What groupBySite would make: [[site, tabs]] for each site with two or
+// more unpinned tabs on screen.
+export function siteFolders(win) {
   const bySite = new Map();
   for (const tab of looseTabs(win)) {
     const site = siteOf(tab);
@@ -174,9 +174,14 @@ export function groupBySite(win) {
     if (!bySite.has(site)) bySite.set(site, []);
     bySite.get(site).push(tab);
   }
+  return [...bySite].filter(([, tabs]) => tabs.length > 1);
+}
+
+// One folder per site that has two or more unpinned tabs. Returns
+// { folders } with the folders it made.
+export function groupBySite(win) {
   const folders = [];
-  for (const [site, tabs] of bySite) {
-    if (tabs.length < 2) continue;
+  for (const [site, tabs] of siteFolders(win)) {
     const folder = win.gZenFolders.createFolder(tabs, { label: site, renameFolder: false });
     if (folder) folders.push(folder);
   }

@@ -106,7 +106,7 @@ try:
 
     # E. Sort Z to A, then the undo command.
     before = order()
-    ex("mantra.run('tab.sort')"); time.sleep(0.5); typ("Z to A"); act(ENTER); time.sleep(1)
+    ex("mantra.run('tab.sort')"); time.sleep(0.5); typ("Z to A"); act(ENTER); time.sleep(0.6); act(ENTER); time.sleep(1)
     check("E sort changed the order", order() != before, order())
     undo_cmd()
     check("E undo restores the order", order() == before, order())

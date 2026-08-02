@@ -25,6 +25,8 @@
   const Keys = ChromeUtils.importESModule(`${BASE}keys.sys.mjs`);
   const Move = ChromeUtils.importESModule(`${BASE}movement.sys.mjs`);
   const Store = ChromeUtils.importESModule(`${BASE}store.sys.mjs`);
+  const Tidy = ChromeUtils.importESModule(`${BASE}tidy.sys.mjs`);
+  const Ops = ChromeUtils.importESModule(`${BASE}ops.sys.mjs`);
   const HTML = "http://www.w3.org/1999/xhtml";
   const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "OS", "AltGraph"]);
   const TEXT_ELEMENTS = new Set(["input", "textarea", "search-textbox", "moz-input-box", "moz-input-search"]);
@@ -427,6 +429,42 @@
 
   function onTabOpen(event) {
     Move.noteOpened(event.target);
+    freshTabs.add(event.target);
+  }
+
+  // Section: duplicate notice
+  // When a new tab's first page is already open in another tab, a toast
+  // says where. Restored and duplicated tabs don't count.
+
+  const freshTabs = new WeakSet();
+
+  function onTabRestoring(event) {
+    freshTabs.delete(event.target);
+  }
+
+  const duplicateListener = {
+    onLocationChange(browser, webProgress, _request, location) {
+      if (!webProgress?.isTopLevel) return;
+      const tab = gBrowser.getTabForBrowser(browser);
+      if (!tab || !freshTabs.has(tab)) return;
+      if (!/^https?$/.test(location?.scheme ?? "")) return;
+      freshTabs.delete(tab);
+      if (Config.getConfig().duplicates !== "notify") return;
+      const other = Tidy.otherCopies(window, tab)[0];
+      if (!other) return;
+      const wsId = other.getAttribute("zen-workspace-id");
+      const ws = Ops.workspaceList(window).find(w => w.uuid === wsId);
+      const where = other.hasAttribute("zen-essential") ? "your Essentials"
+        : ws && wsId !== window.gZenWorkspaces?.activeWorkspace ? `workspace ${ws.name}` : "this workspace";
+      const keys = helpers.keysFor("tab.otherCopies");
+      toast(`Also open in ${where}.${keys ? ` ${keys} goes there.` : ""}`);
+    },
+  };
+
+  // Snapshots of every workspace, on the config's timer.
+  function scheduleSnapshots() {
+    const { snapshots, snapshotMinutes } = Config.getConfig();
+    Tidy.scheduleSnapshots({ minutes: snapshotMinutes, keep: snapshots });
   }
 
   function leaderLabel(source) {
@@ -813,14 +851,20 @@
   const root = window.windowRoot;
   const observer = {
     observe(_subject, topic) {
-      if (topic === Config.CHANGED_TOPIC) buildTree();
+      if (topic === Config.CHANGED_TOPIC) {
+        buildTree();
+        scheduleSnapshots();
+      }
       else if (topic === "browser-search-engine-modified") loadEngines();
     },
   };
 
   loadStyles();
   buildTree();
-  Config.ready().then(buildTree);
+  Config.ready().then(() => {
+    buildTree();
+    scheduleSnapshots();
+  });
   loadEngines().catch(error => console.error("[mantra] can't list search engines", error));
   root.addEventListener("keydown", onKeyDown, true);
   root.addEventListener("keyup", onKeyUp, true);
@@ -833,6 +877,8 @@
   });
   gBrowser.tabContainer.addEventListener("TabSelect", onTabSelect);
   gBrowser.tabContainer.addEventListener("TabOpen", onTabOpen);
+  gBrowser.tabContainer.addEventListener("SSTabRestoring", onTabRestoring);
+  gBrowser.addTabsProgressListener(duplicateListener);
   Store.load();
   Move.noteSelected(window, gBrowser.selectedTab);
   Services.obs.addObserver(observer, Config.CHANGED_TOPIC);
@@ -845,6 +891,7 @@
     root.removeEventListener("keyup", onKeyUp, true);
     clearSpace();
     chromeNormal.reset();
+    gBrowser.removeTabsProgressListener(duplicateListener);
     Store.flush();
     Services.obs.removeObserver(observer, Config.CHANGED_TOPIC);
     Services.obs.removeObserver(observer, "browser-search-engine-modified");

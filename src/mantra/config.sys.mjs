@@ -50,6 +50,14 @@ export const DEFAULTS = Object.freeze({
   // "zen" (Zen decides), "last" (the last used tab) or "parent" (the tab
   // that opened it, else the last used tab).
   afterClose: "zen",
+  // Automatic snapshots of every workspace: how many to keep (0 turns them
+  // off) and how often, in minutes. A snapshot that matches the last one
+  // isn't saved.
+  snapshots: 10,
+  snapshotMinutes: 30,
+  // "notify": a toast when a new tab shows a page that is already open in
+  // another tab. "off": no toast.
+  duplicates: "notify",
 });
 
 const MAX_FAVORITES = 50;
@@ -125,6 +133,9 @@ function clean(raw) {
     }
   }
   if (["zen", "last", "parent"].includes(raw.afterClose)) next.afterClose = raw.afterClose;
+  if (Number.isInteger(raw.snapshots)) next.snapshots = Math.min(100, Math.max(0, raw.snapshots));
+  if (Number.isFinite(raw.snapshotMinutes)) next.snapshotMinutes = Math.min(24 * 60, Math.max(5, raw.snapshotMinutes));
+  if (raw.duplicates === "notify" || raw.duplicates === "off") next.duplicates = raw.duplicates;
   return next;
 }
 

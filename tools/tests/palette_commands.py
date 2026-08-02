@@ -114,7 +114,8 @@ try:
     check("F leave split", not ex("return gZenViewSplitter.splitViewActive"))
 
     # G. Sort unpinned tabs by title through the step.
-    leader("b", "s"); typ("a to z"); act(ENTER); time.sleep(0.6)
+    # The step shows the new order first; Enter sorts.
+    leader("b", "s"); typ("a to z"); act(ENTER); time.sleep(0.6); act(ENTER); time.sleep(0.6)
     # Tabs in a split view keep their place, so they are not checked.
     loose = ex("return gBrowser.tabs.filter(t => !t.pinned && !t.hidden && !t.splitView && !t.hasAttribute('zen-empty-tab')).map(t => t.label)")
     check("G sorted A to Z", loose == sorted(loose, key=lambda x: x.lower()) or loose == sorted(loose), loose)

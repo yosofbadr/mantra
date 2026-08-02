@@ -15,6 +15,7 @@ import * as Query from "./query.sys.mjs";
 import * as Ops from "../ops.sys.mjs";
 import * as Browse from "../browse.sys.mjs";
 import * as Undo from "../undo.sys.mjs";
+import * as Tidy from "../tidy.sys.mjs";
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -294,7 +295,9 @@ class Palette {
   //   "pick"    { items: () => rows, filter = true }
   //   "ask"     { value, submit(text), label(text) } one row that runs submit
   //   "confirm" { label(tabs), detail, tabs, run(tabs) } with an optional tab
-  //             list you can trim before confirming
+  //             list you can trim before confirming. note(tab) adds text to
+  //             a tab's row. trim: false shows the list without "Leave this
+  //             tab out" (a preview, such as a new sort order).
   // Every type takes crumb, placeholder and empty. A row is
   // { title, sub, glyph, icon, acc, color, tab, key, run, label, keep,
   //   flow, danger, actions: [{ label, run, hint, keep, flow, danger }] }.
@@ -324,13 +327,9 @@ class Palette {
             { key: "cancel", title: "Cancel", glyph: "↩", kind: "do", run: () => this.#back(), flow: true, label: "Cancel" },
           ];
           for (const tab of tabs ?? []) {
-            rows.push({
-              tab,
-              actions: [
-                { label: "Leave this tab out", hint: "↵", keep: true, run: () => kept.splice(kept.indexOf(tab), 1) },
-                { label: "Switch to tab", run: () => Sources.switchToTab(this.#win, tab) },
-              ],
-            });
+            const actions = [{ label: "Switch to tab", run: () => Sources.switchToTab(this.#win, tab) }];
+            if (spec.trim !== false) actions.unshift({ label: "Leave this tab out", hint: "↵", keep: true, run: () => kept.splice(kept.indexOf(tab), 1) });
+            rows.push({ tab, key: `confirm:${rows.length}`, acc: spec.note?.(tab), actions });
           }
           return rows.map(row => this.#rowItem(row));
         },
@@ -1465,6 +1464,11 @@ class Palette {
         list.push(A(`Unload ${many("tab")}`, async () => {
           await Ops.unloadTabs(win, tabs);
           done(`Unloaded ${many("tab")}`);
+        }, { keep: true }));
+        list.push(A(`Stash ${many("tab")}`, () => {
+          const { item } = Tidy.stashAndClose(win, tabs);
+          if (!item) return done("Nothing to stash: blank pages aren't saved");
+          done(`Stashed ${many("tab", item.tabs.length)} as "${item.name}"`);
         }, { keep: true }));
         list.push(A(`Move ${many("tab")} to a new window`, () => done(Ops.tabsToNewWindow(win, tabs) ? "" : "Couldn't move them")));
         if (win.PlacesCommandHook?.bookmarkTabs) {

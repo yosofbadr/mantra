@@ -71,9 +71,13 @@ Bulk tab changes can be undone: close, move to workspace, folder changes, pin, m
 | `z` folders | `n` new, `a` add, `x` take out, `r` rename, `u` unpack, `d` delete, `w` to workspace, … |
 | `u` interface | `c` compact, `s` sidebar side, `f` full screen, `T` Mantra theme, `v` vim layer, `o` open config, `r` reload config, … |
 | `y` copy | `y` URL, `m` Markdown link, `t` title |
-| `g` go to | `p` parent tab, `c` child tabs, `s` sibling tabs, `j` jump list, `m` marks, `M` mark this tab, `0` first tab, `$` last tab |
+| `g` go to | `p` parent tab, `c` child tabs, `s` sibling tabs, `d` other tabs with this page, `j` jump list, `m` marks, `M` mark this tab, `0` first tab, `$` last tab |
 | `h` Harpoon | `a` add tab, `h` list, `d` remove tab, `c` clear |
+| `t` tidy | `t` overview, `d` close duplicates, `o` old tabs, `u` unload old tabs, `s` tabs by site, `m` tabs by memory, `x` stash tab, `X` stash workspace, `l` stashed lists |
+| `q` sessions | `s` save workspace, `l` sessions, `S` snapshots, `n` take a snapshot now |
 | single keys | `Space` tabs, `:` commands, `` ` `` last tab, `.` repeat last command, `U` undo, `o` `i` back and forward in the jump list, `1`–`4` Harpoon slots |
+
+Sort (`b s`) and group by site (`b g`) show the new order or the folders first. Enter applies the change.
 
 `b D` closes the tab and goes to the last used tab. `b P` closes it and goes to the tab that opened it. `f k` lists every key.
 
@@ -98,6 +102,17 @@ Change them with `vimKeys` in the config.
 
 The chord menu lists every key, and the palette shows each command's chord.
 
+## Tidy and sessions
+
+- **Stash** puts tabs in a named list and closes them: one tab (`t x`), the workspace's unpinned tabs (`t X`), a site from `t s`, an age from `t o`, or the tabs you marked in the palette. `t l` restores a whole list or one tab. Restored tabs stay unloaded until you select them. Undo after a stash reopens the tabs and drops the list.
+- **Old tabs** (`t o`, `t u`) groups tabs by the last time you selected them: 1 hour, 1 day, 3 days, 1 week, 1 month. Pinned tabs, essentials, the current tab and tabs playing sound are never in these lists. Before closing, a list shows each tab with "used N days ago". Zen's own tab unloader handles unloading on a timer. Mantra doesn't duplicate it.
+- **Tabs by memory** (`t m`) reads the local process list. Tabs that share a process share its memory, and the list says so.
+- **Sessions** (`q s`) save a workspace's tabs under a name. A session with the same name is replaced. `q l` restores one as a new workspace or into the current one.
+- **Snapshots** save every workspace every `snapshotMinutes`, keeping the last `snapshots`. A snapshot that matches the previous one is skipped. `q S` restores one workspace or all of them.
+- **Duplicate notice.** When a new tab opens a page that is already open, a toast says where the other copy is, and `g d` goes there. Turn it off with `"duplicates": "off"`.
+
+Only http, https, file, about, data, view-source and moz-extension addresses are saved. Blank pages and the new tab page are skipped.
+
 ## Config
 
 `<profile>/chrome/mantra.json`. A missing file means defaults. "Reload Mantra config" (`⌘. u r`) re-reads it. Mantra won't overwrite a file that isn't valid JSON. It shows a toast instead.
@@ -116,6 +131,9 @@ The chord menu lists every key, and the palette shows each command's chord.
 | `favorites` | `[]` | Palette favorites. The actions panel adds and removes them. |
 | `vimKeys` | `{}` | Extra or changed vim layer keys: `{ "gn": "tab.next" }`. `null` removes a default. |
 | `afterClose` | `"zen"` | Tab shown after closing one: `"zen"`, `"last"` (last used) or `"parent"` (the tab that opened it) |
+| `snapshots` | `10` | How many snapshots to keep. `0` turns them off. |
+| `snapshotMinutes` | `30` | Minutes between snapshots, 5 to 1440 |
+| `duplicates` | `"notify"` | `"notify"` or `"off"`: the toast when a new tab's page is already open |
 
 Assign keys, set aliases and add favorites from the palette, and it writes this file for you.
 
@@ -129,11 +147,12 @@ Built and tested in a separate test profile only. Nothing is installed in a dail
 | Palette: tabs, commands, history, bookmarks, actions, frecency, previews | done |
 | Missing commands, more scopes, marks, filters, undo, query syntax, favorites, aliases, keys from the palette | done |
 | Movement: Harpoon, marks, jump list, opener relations, close and go, vim layer keys | done |
-| Tidy and sessions, page pickers, automation, sidebar browse mode, page features | planned |
+| Tidy and sessions: stash, old tabs, sites, memory, sessions, snapshots, sort preview, duplicate notice | done |
+| Page pickers, automation, sidebar browse mode, page features | planned |
 
 ## No network code
 
-Mantra makes no requests of its own: no update checks, telemetry, remote config or plugins. It reads history and bookmarks through Firefox's read-only database connection. A web search runs only when you pick the search row, and there are no search suggestions. The clipboard is read only when you run a quicklink that uses `{clipboard}`. Usage counts for ranking are in `<profile>/chrome/mantra-usage.json`. Harpoon slots and marks are in `<profile>/chrome/mantra-state.json`. Picking a slot whose tab was closed opens that slot's saved URL.
+Mantra makes no requests of its own: no update checks, telemetry, remote config or plugins. It reads history and bookmarks through Firefox's read-only database connection. A web search runs only when you pick the search row, and there are no search suggestions. The clipboard is read only when you run a quicklink that uses `{clipboard}`. Usage counts for ranking are in `<profile>/chrome/mantra-usage.json`. Harpoon slots, marks, stashed lists, sessions and snapshots are in `<profile>/chrome/mantra-state.json`. Picking a slot whose tab was closed opens that slot's saved URL.
 
 ## Layout
 
@@ -149,6 +168,7 @@ src/mantra/
   keys.sys.mjs          vim layer key names, sequences and the default keys
   movement.sys.mjs      Harpoon, marks, jump list, opener relations
   store.sys.mjs         <profile>/chrome/mantra-state.json
+  tidy.sys.mjs          stash, cleanup lists, sessions, snapshots
   actors/               page-side key handling (child) and its trust check (parent)
   palette/              palette UI, data sources, filters, query syntax,
                         fuzzy match, usage counts, CSS

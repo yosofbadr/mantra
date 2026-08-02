@@ -9,6 +9,7 @@ import * as Browse from "./browse.sys.mjs";
 import * as Undo from "./undo.sys.mjs";
 import * as Usage from "./palette/usage.sys.mjs";
 import * as Move from "./movement.sys.mjs";
+import * as Tidy from "./tidy.sys.mjs";
 
 // Chord prefix -> group name shown in the chord menu.
 export const GROUPS = Object.freeze({
@@ -16,7 +17,9 @@ export const GROUPS = Object.freeze({
   f: "Find",
   g: "Go to",
   h: "Harpoon",
+  q: "Sessions",
   s: "Search with",
+  t: "Tidy",
   u: "View and settings",
   w: "Split view",
   y: "Copy",
@@ -49,6 +52,22 @@ export const DEFAULT_KEYS = Object.freeze({
   "g M": "mark.set",
   "g 0": "tab.first",
   "g $": "tab.lastInList",
+  "g d": "tab.otherCopies",
+
+  "t t": "tidy.menu",
+  "t d": "tab.dedup",
+  "t o": "tidy.old",
+  "t u": "tidy.unload",
+  "t s": "tidy.sites",
+  "t m": "tidy.memory",
+  "t x": "tidy.stashTab",
+  "t X": "tidy.stashAll",
+  "t l": "tidy.stashes",
+
+  "q s": "session.save",
+  "q l": "session.list",
+  "q S": "session.snapshots",
+  "q n": "session.snapshotNow",
 
   "b d": "tab.close",
   "b D": "tab.closeToLast",
@@ -339,6 +358,161 @@ export function buildCommands(win, helpers) {
     toast(`Moved to ${ws.name}.${undoHint()}`);
   };
 
+  // Section: tidy and sessions helpers
+
+  const ago = t => (t.lastAccessed ? `used ${Tidy.ageText(Date.now() - t.lastAccessed)} ago` : "");
+  const activeWs = () => win.gZenWorkspaces?.activeWorkspace ?? null;
+  const stashed = (item, count) => toast(item
+    ? `Stashed ${plural(item.tabs.length, "tab")} in "${item.name}".${count ? undoHint() : ""}`
+    : "Nothing to stash: blank pages aren't saved");
+  const stashTabs = (tabs, name) => {
+    const { item, count } = Tidy.stashAndClose(win, tabs, name);
+    stashed(item, count);
+  };
+  // Asks before closing or stashing a set of tabs, listing them with notes.
+  const confirmTabs = ({ crumb, verb, tabs, note = ago, run }) => ui.confirm({
+    crumb,
+    label: t => `${verb} ${plural(t.length, "tab")}`,
+    detail: verb === "Stash" ? `They go to a stashed list (${helpers.keysFor("tidy.stashes") || "Stashed tabs"}) and close` : `Undo brings them all back${helpers.keysFor("mantra.undo") ? ` (${helpers.keysFor("mantra.undo")})` : ""}`,
+    tabs,
+    note,
+    run,
+  });
+  const unloaded = async tabs => {
+    const n = await Ops.unloadTabs(win, tabs);
+    toast(n ? `Unloaded ${plural(n, "tab")}` : "Nothing to unload: those tabs are already unloaded");
+  };
+
+  // One row per age ("Not used for 1 day"). first: the action Enter runs.
+  const ageRows = first => Tidy.AGES.map(age => {
+    const tabs = () => Tidy.oldTabs(win, age.ms);
+    const n = tabs().length;
+    const loaded = tabs().filter(t => !t.hasAttribute("pending")).length;
+    const actions = {
+      close: { label: `Close ${plural(n, "tab")}…`, flow: true, run: () => confirmTabs({ crumb: `Not used for ${age.label}`, verb: "Close", tabs: tabs(), run: t => closed(closeTabs(t)) }) },
+      unload: { label: `Unload ${plural(loaded, "loaded tab")}`, run: () => unloaded(tabs()) },
+      stash: { label: `Stash ${plural(n, "tab")}…`, flow: true, run: () => confirmTabs({ crumb: `Not used for ${age.label}`, verb: "Stash", tabs: tabs(), run: t => stashTabs(t, `Not used for ${age.label}`) }) },
+    };
+    const order = [first, ...["close", "unload", "stash"].filter(k => k !== first)];
+    return {
+      key: `age:${age.label}`,
+      title: `Not used for ${age.label}`,
+      sub: n ? `${plural(n, "tab")}, ${loaded} loaded` : "No tabs",
+      glyph: "◷",
+      acc: n ? String(n) : "",
+      actions: n ? order.map((k, i) => ({ ...actions[k], hint: i ? undefined : "↵" })) : [],
+    };
+  });
+
+  const siteRows = () => Tidy.siteGroups(win).map(({ site, tabs }) => {
+    const here = tabs.filter(t => t.getAttribute("zen-workspace-id") === activeWs() && !t.group);
+    const actions = [
+      { label: `Close ${plural(tabs.length, "tab")}…`, hint: "↵", flow: true, run: () => confirmTabs({ crumb: site, verb: "Close", tabs, run: t => closed(closeTabs(t)) }) },
+      { label: `Stash ${plural(tabs.length, "tab")}`, run: () => stashTabs(tabs, site) },
+      { label: "Show tabs…", flow: true, run: () => ui.pick({ crumb: site, placeholder: "Pick a tab…", items: () => tabRows(Tidy.siteGroups(win).find(g => g.site === site)?.tabs ?? [], "Switch to tab") }) },
+    ];
+    if (foldersOn() && here.length > 1) {
+      actions.push({ label: `Put ${plural(here.length, "tab")} from this workspace into a folder`, run: () => {
+        undoable(here, r => (r.folders[0] ? `Folder for ${site}` : ""), () => {
+          const folder = win.gZenFolders.createFolder(here, { label: site, renameFolder: false });
+          return { folders: [folder].filter(Boolean) };
+        });
+        toast(`Made folder "${site}".${undoHint()}`);
+      } });
+    }
+    return { key: `site:${site}`, title: site, sub: plural(tabs.length, "tab"), glyph: "◎", acc: String(tabs.length), actions };
+  });
+
+  const stashRows = () => Tidy.stashes().map(item => ({
+    key: `stash:${item.id}`,
+    title: item.name,
+    sub: `${plural(item.tabs.length, "tab")} · ${Tidy.whenText(item.created)}`,
+    glyph: "▤",
+    actions: [
+      { label: "Restore all and remove the list", hint: "↵", run: () => toast(`Restored ${plural(Tidy.unstash(win, item.id).length, "tab")}`) },
+      { label: "Restore all and keep the list", run: () => toast(`Restored ${plural(Tidy.unstash(win, item.id, { keep: true }).length, "tab")}`) },
+      { label: "Open one tab…", flow: true, run: () => ui.pick({
+        crumb: item.name,
+        placeholder: "Pick a tab to restore…",
+        empty: "The list is empty.",
+        items: () => (Tidy.stashes().find(s => s.id === item.id)?.tabs ?? []).map((entry, index) => ({
+          key: `stash:${item.id}:${index}:${entry.url}`,
+          title: entry.title,
+          sub: entry.url,
+          glyph: "○",
+          actions: [
+            { label: "Restore and remove from the list", hint: "↵", run: () => Tidy.unstash(win, item.id, { index }) },
+            { label: "Restore and keep in the list", run: () => Tidy.unstash(win, item.id, { index, keep: true }) },
+          ],
+        })),
+      }) },
+      { label: "Rename…", flow: true, run: () => ui.ask({ crumb: `Rename "${item.name}"`, value: item.name, placeholder: "New name…", label: name => `Rename to "${name}"`, submit: name => Tidy.renameStash(item.id, name) }) },
+      { label: "Delete list", danger: true, keep: true, run: () => Tidy.deleteStash(item.id) },
+    ],
+  }));
+
+  const restored = (tabs, where) => toast(tabs.length ? `Restored ${plural(tabs.length, "tab")} ${where}` : "Nothing to restore");
+  const sessionRows = () => Tidy.sessions().map(item => ({
+    key: `session:${item.id}`,
+    title: item.name,
+    sub: `${plural(item.tabs.length, "tab")} · saved ${Tidy.whenText(item.created)}`,
+    glyph: item.icon && !item.icon.includes(":") ? item.icon : "◫",
+    acc: item.workspace && item.workspace !== item.name ? `from ${item.workspace}` : "",
+    actions: [
+      { label: "Restore as a new workspace", hint: "↵", run: async () => restored(await Tidy.restoreAsWorkspace(win, item.name, item.tabs, item.icon), `in "${item.name}"`) },
+      { label: "Restore into this workspace", run: () => restored(Tidy.restoreTabs(win, item.tabs), "here") },
+      { label: "Update with this workspace's tabs", keep: true, run: () => {
+        const saved = Tidy.saveSession(win, item.name, activeWs());
+        toast(saved ? `Saved ${plural(saved.tabs.length, "tab")} as "${item.name}"` : "This workspace has no tabs to save");
+      } },
+      { label: "Rename…", flow: true, run: () => ui.ask({ crumb: `Rename "${item.name}"`, value: item.name, placeholder: "New name…", label: name => `Rename to "${name}"`, submit: name => Tidy.renameSession(item.id, name) }) },
+      { label: "Delete session", danger: true, keep: true, run: () => Tidy.deleteSession(item.id) },
+    ],
+  }));
+
+  const snapshotWorkspaces = snap => ui.pick({
+    crumb: `Snapshot ${Tidy.whenText(snap.created)}`,
+    placeholder: "Pick a workspace to restore…",
+    filter: false,
+    items: () => [
+      ...snap.workspaces.map((ws, i) => ({
+        key: `snapws:${snap.id}:${i}`,
+        title: ws.name,
+        sub: plural(ws.tabs.length, "tab"),
+        glyph: ws.icon && !ws.icon.includes(":") ? ws.icon : "◫",
+        actions: [
+          { label: "Restore as a new workspace", hint: "↵", run: async () => restored(await Tidy.restoreAsWorkspace(win, ws.name, ws.tabs, ws.icon), `in "${ws.name}"`) },
+          { label: "Restore into this workspace", run: () => restored(Tidy.restoreTabs(win, ws.tabs), "here") },
+        ],
+      })),
+      ...(snap.workspaces.length > 1 ? [{
+        key: `snapall:${snap.id}`,
+        title: `Restore all ${plural(snap.workspaces.length, "workspace")} as new workspaces`,
+        glyph: "⟲",
+        run: async () => {
+          let n = 0;
+          for (const ws of snap.workspaces) n += (await Tidy.restoreAsWorkspace(win, ws.name, ws.tabs, ws.icon)).length;
+          toast(`Restored ${plural(n, "tab")} in ${plural(snap.workspaces.length, "workspace")}`);
+        },
+      }] : []),
+    ],
+  });
+  const snapshotRows = () => Tidy.snapshots().map(snap => ({
+    key: `snap:${snap.id}`,
+    title: Tidy.whenText(snap.created),
+    sub: `${plural(snap.workspaces.length, "workspace")}, ${plural(snap.workspaces.reduce((n, ws) => n + ws.tabs.length, 0), "tab")}: ${snap.workspaces.map(ws => ws.name).join(", ")}`,
+    glyph: "⟲",
+    actions: [
+      { label: "Pick what to restore…", hint: "↵", flow: true, run: () => snapshotWorkspaces(snap) },
+      { label: "Delete snapshot", danger: true, keep: true, run: () => Tidy.deleteSnapshot(snap.id) },
+    ],
+  }));
+
+  const groupBySite = () => {
+    const { folders } = undoable(Ops.looseTabs(win), r => (r.folders.length ? "Put tabs into folders by site" : ""), () => Ops.groupBySite(win));
+    toast(folders.length ? `Made ${plural(folders.length, "folder")}.${undoHint()}` : "No site has two unpinned tabs");
+  };
+
   const list = [
     C("find.all", "Open palette", "Find", () => helpers.openPalette(null), { hidden: true }),
     C("find.tabs", "Find open tabs", "Find", () => helpers.openPalette("@"), { hidden: true }),
@@ -494,18 +668,40 @@ export function buildCommands(win, helpers) {
           key: `sort:${key}`,
           title: sort.label,
           glyph: "↕",
+          flow: true,
+          // Shows the new order first.
           run: () => {
-            const n = undoable(Ops.looseTabs(win), n => (n ? "Sort tabs" : ""), () => Ops.sortTabs(win, key));
-            toast(n ? `Sorted ${plural(n, "tab")}.${undoHint()}` : "Nothing to sort");
+            const tabs = Ops.looseTabs(win);
+            if (tabs.length < 2) return toast("Nothing to sort");
+            ui.confirm({
+              crumb: sort.label,
+              label: () => `Sort ${plural(tabs.length, "tab")} in this order`,
+              detail: `Pinned tabs and folders stay put.${undoHint()}`,
+              tabs: [...tabs].sort(sort.compare),
+              trim: false,
+              note: key === "site" ? Ops.siteOf : key === "recent" || key === "oldest" ? ago : undefined,
+              run: () => {
+                const n = undoable(Ops.looseTabs(win), n => (n ? "Sort tabs" : ""), () => Ops.sortTabs(win, key));
+                toast(n ? `Sorted ${plural(n, "tab")}.${undoHint()}` : "Nothing to sort");
+              },
+            });
           },
         })),
       });
     }, { flow: true }),
-    C("tab.groupBySite", "Put tabs from the same site into folders", "Tabs", () => {
-      const { folders } = undoable(Ops.looseTabs(win), r => (r.folders.length ? "Put tabs into folders by site" : ""), () => Ops.groupBySite(win));
-      toast(folders.length ? `Made ${plural(folders.length, "folder")}.${undoHint()}` : "No site has two unpinned tabs");
-    }, { when: foldersOn }),
-
+    C("tab.groupBySite", "Put tabs from the same site into folders…", "Tabs", () => {
+      const groups = Ops.siteFolders(win);
+      if (!groups.length) return toast("No site has two unpinned tabs");
+      ui.confirm({
+        crumb: "Folders by site",
+        label: () => `Make ${plural(groups.length, "folder")}: ${groups.map(([site]) => site).join(", ")}`.slice(0, 120),
+        detail: `One folder per site with two or more unpinned tabs.${undoHint()}`,
+        tabs: groups.flatMap(([, tabs]) => tabs),
+        trim: false,
+        note: Ops.siteOf,
+        run: groupBySite,
+      });
+    }, { flow: true, when: foldersOn }),
     // Go to: jump list, opener relations, marks
     C("jump.back", "Back to the previous tab you visited", "Go to", async () => {
       if (!(await Move.jump(win, -1))) toast("Start of the jump list");
@@ -574,6 +770,120 @@ export function buildCommands(win, helpers) {
       if (!n) return toast("Harpoon is already empty");
       ui.confirm({ crumb: "Clear Harpoon", label: () => `Remove ${plural(n, "tab")} from Harpoon`, detail: "The tabs stay open", run: () => Move.harpoonClear(win) });
     }, { flow: true }),
+
+    C("tab.otherCopies", "Other tabs with this page…", "Go to",
+      relatedTabs("Same page", "This page isn't open in another tab", () => Tidy.otherCopies(win, listTab())), { flow: true }),
+
+    // Tidy: cleanup lists and stashed tabs
+    C("tidy.menu", "Tidy tabs…", "Tidy", () => ui.pick({
+      crumb: "Tidy",
+      placeholder: "What to tidy…",
+      filter: false,
+      items: () => {
+        const week = Tidy.oldTabs(win, 7 * 24 * 3600 * 1000).length;
+        const row = (id, title, sub, glyph) => ({ key: `tidy:${id}`, title, sub, glyph, chord: helpers.keysFor(id) || undefined, flow: true, label: "Open", run: () => helpers.run(id) });
+        const all = Ops.allTabs(win).length;
+        return [
+          row("tab.dedup", "Close duplicate tabs", plural(Ops.duplicateTabs(win).length, "duplicate"), "⧉"),
+          row("tidy.old", "Close tabs you haven't used", `${plural(week, "tab")} not used for a week`, "◷"),
+          row("tidy.sites", "Tabs by site", plural(Tidy.siteGroups(win).length, "site") + " with several tabs", "◎"),
+          row("tidy.memory", "Tabs by memory", `${plural(all, "tab")} open, ${Ops.allTabs(win).filter(t => !t.hasAttribute("pending")).length} loaded`, "▦"),
+          row("tidy.stashAll", "Stash this workspace's tabs", plural(Ops.looseTabs(win).length, "unpinned tab"), "▤"),
+          row("tidy.stashes", "Stashed tabs", plural(Tidy.stashes().length, "list"), "▤"),
+          row("session.list", "Sessions", plural(Tidy.sessions().length, "saved session"), "◫"),
+          row("session.snapshots", "Snapshots", plural(Tidy.snapshots().length, "snapshot"), "⟲"),
+        ];
+      },
+    }), { flow: true }),
+    C("tidy.old", "Close tabs you haven't used…", "Tidy", () => ui.pick({
+      crumb: "Not used lately",
+      placeholder: "Pick an age…",
+      filter: false,
+      items: () => ageRows("close"),
+    }), { flow: true }),
+    C("tidy.unload", "Unload tabs you haven't used…", "Tidy", () => ui.pick({
+      crumb: "Unload old tabs",
+      placeholder: "Pick an age…",
+      filter: false,
+      items: () => ageRows("unload"),
+    }), { flow: true }),
+    C("tidy.sites", "Tabs by site…", "Tidy", () => {
+      if (!Tidy.siteGroups(win).length) return toast("No site has two tabs that can be closed");
+      ui.pick({ crumb: "Tabs by site", placeholder: "Search sites…", empty: "No site has two tabs left.", items: siteRows });
+    }, { flow: true }),
+    C("tidy.memory", "Tabs by memory…", "Tidy", async () => {
+      let list = await Tidy.memoryUse(win);
+      if (!list.length) return toast("No loaded tabs to measure");
+      const drop = t => {
+        list = list.filter(m => m.tab !== t);
+      };
+      ui.pick({
+        crumb: "Tabs by memory",
+        placeholder: "Loaded tabs, largest first…",
+        empty: "No loaded tabs left.",
+        filter: false,
+        items: () => list.filter(m => m.tab.isConnected && !m.tab.closing).map(({ tab: t, bytes, shared }) => ({
+          tab: t,
+          key: `mem:${Move.tabId(t)}`,
+          acc: `${Tidy.sizeText(bytes)}${shared > 1 ? ` (process shared by ${shared})` : ""}`,
+          actions: [
+            { label: "Unload tab", hint: "↵", keep: true, run: async () => {
+              drop(t);
+              await Ops.unloadTabs(win, [t]);
+              ui.refresh();
+            } },
+            { label: "Close tab", keep: true, danger: true, run: () => {
+              drop(t);
+              closeTabs([t]);
+            } },
+            { label: "Switch to tab", run: () => Sources.switchToTab(win, t) },
+          ],
+        })),
+      });
+    }, { flow: true }),
+    C("tidy.stashTab", "Stash tab", "Tidy", () => {
+      const t = listTab();
+      if (t.pinned || t.hasAttribute("zen-essential")) return toast("Pinned tabs and essentials aren't stashed");
+      stashTabs([t]);
+    }),
+    C("tidy.stashAll", "Stash this workspace's unpinned tabs…", "Tidy", () => {
+      const tabs = Ops.looseTabs(win);
+      if (!tabs.length) return toast("No unpinned tabs to stash");
+      confirmTabs({ crumb: "Stash tabs", verb: "Stash", tabs, run: t => stashTabs(t) });
+    }, { flow: true }),
+    C("tidy.stashes", "Stashed tabs…", "Tidy", () => {
+      if (!Tidy.stashes().length) return toast(`Nothing stashed yet.${helpers.keysFor("tidy.stashTab") ? ` ${helpers.keysFor("tidy.stashTab")} stashes a tab.` : ""}`);
+      ui.pick({ crumb: "Stashed tabs", placeholder: "Search stashed lists…", empty: "No stashed lists left.", items: stashRows });
+    }, { flow: true }),
+
+    // Sessions: a workspace's tabs saved by name, and snapshots
+    C("session.save", "Save workspace as a session…", "Sessions", () => {
+      const ws = Ops.workspaceList(win).find(w => w.uuid === activeWs());
+      const n = (activeWs() ? Ops.tabsInWorkspace(win, activeWs()) : Ops.allTabs(win)).length;
+      ui.ask({
+        crumb: "Save session",
+        value: ws?.name ?? "Session",
+        placeholder: "Session name…",
+        hint: "Type a name, then press Enter",
+        label: name => `${Tidy.sessions().some(s => s.name === name) ? "Replace" : "Save"} session "${name}" (${plural(n, "tab")})`,
+        submit: name => {
+          const item = Tidy.saveSession(win, name, activeWs());
+          toast(item ? `Saved ${plural(item.tabs.length, "tab")} as "${name}"` : "This workspace has no tabs to save");
+        },
+      });
+    }, { flow: true, when: workspacesOn }),
+    C("session.list", "Sessions…", "Sessions", () => {
+      if (!Tidy.sessions().length) return toast(`No sessions yet.${helpers.keysFor("session.save") ? ` ${helpers.keysFor("session.save")} saves this workspace.` : ""}`);
+      ui.pick({ crumb: "Sessions", placeholder: "Search sessions…", empty: "No sessions left.", items: sessionRows });
+    }, { flow: true }),
+    C("session.snapshots", "Snapshots…", "Sessions", () => {
+      if (!Tidy.snapshots().length) return toast("No snapshots yet");
+      ui.pick({ crumb: "Snapshots", placeholder: "Every workspace, saved on a timer, newest first…", empty: "No snapshots left.", filter: false, items: snapshotRows });
+    }, { flow: true }),
+    C("session.snapshotNow", "Take a snapshot of every workspace", "Sessions", () => {
+      const keep = helpers.config().snapshots || 10;
+      toast(Tidy.takeSnapshot(win, keep) ? "Snapshot saved" : "Nothing changed since the last snapshot");
+    }),
 
     // Workspaces
     D("ws.next", "Next workspace", "Workspaces", "cmd_zenWorkspaceForward"),
