@@ -8,11 +8,14 @@ import * as Sources from "./palette/sources.sys.mjs";
 import * as Browse from "./browse.sys.mjs";
 import * as Undo from "./undo.sys.mjs";
 import * as Usage from "./palette/usage.sys.mjs";
+import * as Move from "./movement.sys.mjs";
 
 // Chord prefix -> group name shown in the chord menu.
 export const GROUPS = Object.freeze({
   b: "Tabs",
   f: "Find",
+  g: "Go to",
+  h: "Harpoon",
   s: "Search with",
   u: "View and settings",
   w: "Split view",
@@ -29,8 +32,27 @@ export const DEFAULT_KEYS = Object.freeze({
   ".": "repeat",
   e: "ui.sidebar",
   U: "mantra.undo",
+  o: "jump.back",
+  i: "jump.forward",
+  1: "harpoon.1", 2: "harpoon.2", 3: "harpoon.3", 4: "harpoon.4",
+
+  "h a": "harpoon.add",
+  "h h": "harpoon.menu",
+  "h d": "harpoon.remove",
+  "h c": "harpoon.clear",
+
+  "g p": "tab.parent",
+  "g c": "tab.children",
+  "g s": "tab.siblings",
+  "g j": "jump.list",
+  "g m": "mark.jump",
+  "g M": "mark.set",
+  "g 0": "tab.first",
+  "g $": "tab.lastInList",
 
   "b d": "tab.close",
+  "b D": "tab.closeToLast",
+  "b P": "tab.closeToParent",
   "b o": "tab.closeOthers",
   "b l": "tab.closeLeft",
   "b r": "tab.closeRight",
@@ -69,6 +91,7 @@ export const DEFAULT_KEYS = Object.freeze({
   "f d": "find.downloads",
   "f x": "find.extensions",
   "f p": "find.about",
+  "f k": "mantra.keymaps",
 
   "Tab ]": "ws.next",
   "Tab [": "ws.previous",
@@ -249,6 +272,68 @@ export function buildCommands(win, helpers) {
   const folderStep = (crumb, run, { flow = false, skip = null } = {}) => () =>
     ui.pick({ crumb, placeholder: "Pick a folder…", empty: "No folders in this workspace.", items: () => folderRows({ run, flow, skip: skip?.() }) });
 
+  // Closes the selected tab, then shows the tab `mode` names: "last" (last
+  // used), "parent" (the opener, else the last used) or "zen" (Zen picks).
+  const closeCurrent = mode => {
+    const t = tab();
+    const target = mode === "parent" ? Move.parentTab(win, t) ?? Move.lastUsedTab(win, t)
+      : mode === "last" ? Move.lastUsedTab(win, t) : null;
+    closeTabs([t]);
+    if (target?.isConnected && !target.closing) Sources.switchToTab(win, target);
+  };
+
+  const shortTitle = t => `"${(t.label || "tab").slice(0, 30)}"`;
+  const tabRows = (tabs, label) => tabs
+    .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))
+    .map(t => ({ tab: t, label, run: () => Sources.switchToTab(win, t) }));
+  // A list of related tabs: none says so, one switches, more ask.
+  const relatedTabs = (crumb, empty, getTabs) => () => {
+    const tabs = getTabs();
+    if (!tabs.length) return toast(empty);
+    if (tabs.length === 1) return Sources.switchToTab(win, tabs[0]);
+    ui.pick({ crumb, placeholder: "Pick a tab…", items: () => tabRows(getTabs(), "Switch to tab") });
+  };
+
+  const harpoonRows = () => Move.harpoonRefresh(win).map((slot, i) => {
+    const n = i + 1;
+    const open = Move.findTab(win, slot);
+    const actions = [
+      { label: open ? "Go to tab" : "Open page again", hint: "↵", run: () => Move.harpoonGo(win, n) },
+      { label: "Move up", keep: true, run: () => Move.harpoonMove(win, n, -1) },
+      { label: "Move down", keep: true, run: () => Move.harpoonMove(win, n, 1) },
+      { label: "Put this tab here instead", keep: true, run: () => Move.harpoonSet(win, n, listTab()) },
+      { label: "Remove from Harpoon", keep: true, danger: true, run: () => Move.harpoonRemove(win, n) },
+    ];
+    const keys = helpers.keysFor(`harpoon.${n}`);
+    const row = open ? { tab: open } : { title: slot.title || slot.url, sub: slot.url, glyph: "○" };
+    return { ...row, key: `harpoon:${n}:${slot.id}`, acc: `${n}${open ? "" : " · closed"}${keys ? ` · ${keys}` : ""}`, actions };
+  });
+  const harpoonMenu = (crumb = "Harpoon") => ui.pick({
+    crumb,
+    placeholder: "Harpoon: up to 4 tabs in this workspace…",
+    empty: `No tabs in Harpoon yet.${helpers.keysFor("harpoon.add") ? ` ${helpers.keysFor("harpoon.add")} adds this one.` : ""}`,
+    filter: false,
+    items: harpoonRows,
+  });
+
+  const markRows = () => Object.entries(Move.marks()).sort(([a], [b]) => a.localeCompare(b)).map(([key, slot]) => {
+    const open = Move.findTab(win, slot);
+    const row = open ? { tab: open } : { title: slot.title || slot.url, sub: slot.url, glyph: "○" };
+    return {
+      ...row,
+      key: `mark:${key}`,
+      acc: `'${key}${open ? "" : " · closed"}`,
+      actions: [
+        { label: open ? "Go to tab" : "Open page again", hint: "↵", run: () => Move.goToMark(win, key) },
+        { label: "Remove mark", keep: true, danger: true, run: () => Move.removeMark(key) },
+      ],
+    };
+  });
+  const setMark = (key, t) => {
+    if (!Move.setMark(key, t)) return toast("A mark is one letter or digit");
+    toast(`Marked ${shortTitle(t)} as '${key}`);
+  };
+
   const moveToWorkspace = (tabs, ws) => {
     undoable(tabs, () => `Move to ${ws.name}`, () => Ops.moveTabsToWorkspace(win, tabs, ws.uuid));
     toast(`Moved to ${ws.name}.${undoHint()}`);
@@ -300,7 +385,9 @@ export function buildCommands(win, helpers) {
     }, { lead: "undo" }), "label", { get: () => (Undo.last(win) ? `Undo: ${Undo.last(win).label}` : "Undo last tab change"), enumerable: true }),
 
     // Tabs
-    C("tab.close", "Close tab", "Tabs", () => closeTabs([tab()])),
+    C("tab.close", "Close tab", "Tabs", () => closeCurrent(helpers.config().afterClose)),
+    C("tab.closeToLast", "Close tab, go to the last used tab", "Tabs", () => closeCurrent("last")),
+    C("tab.closeToParent", "Close tab, go to the tab that opened it", "Tabs", () => closeCurrent("parent")),
     C("tab.closeOthers", "Close other tabs", "Tabs", closeSome("Close other tabs", () => Ops.otherTabs(win)), { flow: true }),
     C("tab.closeLeft", "Close tabs above", "Tabs", closeSome("Close tabs above", () => Ops.tabsBeside(win, "above")), { flow: true }),
     C("tab.closeRight", "Close tabs below", "Tabs", closeSome("Close tabs below", () => Ops.tabsBeside(win, "below")), { flow: true }),
@@ -418,6 +505,75 @@ export function buildCommands(win, helpers) {
       const { folders } = undoable(Ops.looseTabs(win), r => (r.folders.length ? "Put tabs into folders by site" : ""), () => Ops.groupBySite(win));
       toast(folders.length ? `Made ${plural(folders.length, "folder")}.${undoHint()}` : "No site has two unpinned tabs");
     }, { when: foldersOn }),
+
+    // Go to: jump list, opener relations, marks
+    C("jump.back", "Back to the previous tab you visited", "Go to", async () => {
+      if (!(await Move.jump(win, -1))) toast("Start of the jump list");
+    }),
+    C("jump.forward", "Forward to the next tab you visited", "Go to", async () => {
+      if (!(await Move.jump(win, 1))) toast("End of the jump list");
+    }),
+    C("jump.list", "Jump list…", "Go to", () => {
+      const { list } = Move.jumps(win);
+      if (!list.length) return toast("The jump list is empty");
+      ui.pick({
+        crumb: "Jump list",
+        placeholder: "Tabs you visited, newest first…",
+        items: () => {
+          const { list: tabs, index } = Move.jumps(win);
+          return tabs.map((t, i) => ({ tab: t, key: `jump:${i}`, acc: i === index ? "you are here" : "", label: "Go to tab", run: () => Move.jumpTo(win, t) })).reverse();
+        },
+      });
+    }, { flow: true }),
+    C("tab.parent", "Go to the tab that opened this one", "Go to", () => {
+      const parent = Move.parentTab(win, listTab());
+      if (parent) Sources.switchToTab(win, parent);
+      else toast("No tab opened this one, or it was closed");
+    }),
+    C("tab.children", "Tabs opened from this one…", "Go to",
+      relatedTabs("Opened from this tab", "No open tab was opened from this one", () => Move.childTabs(win, listTab())), { flow: true }),
+    C("tab.siblings", "Tabs opened from the same tab…", "Go to",
+      relatedTabs("Opened from the same tab", "No other open tab came from the same tab", () => Move.siblingTabs(win, listTab())), { flow: true }),
+    C("mark.set", "Mark this tab with a letter…", "Go to", key => {
+      const t = listTab();
+      if (key) return setMark(key, t);
+      ui.ask({
+        crumb: `Mark ${shortTitle(t)}`,
+        placeholder: "One letter or digit…",
+        hint: "Type a letter or digit, then press Enter",
+        label: text => (Move.isMarkKey(text) ? `Mark as '${text}${Move.marks()[text] ? ` (replaces ${Move.marks()[text].title || "a tab"})` : ""}` : "A mark is one letter or digit"),
+        submit: text => setMark(text, t),
+      });
+    }, { flow: true }),
+    C("mark.jump", "Marked tabs…", "Go to", async key => {
+      if (key) {
+        if (!(await Move.goToMark(win, key))) toast(`No tab is marked '${key}`);
+        return;
+      }
+      if (!Object.keys(Move.marks()).length) return toast("No marks yet. Mark a tab first.");
+      ui.pick({ crumb: "Marks", placeholder: "Search marked tabs…", empty: "No marks left.", items: markRows });
+    }, { flow: true }),
+
+    // Harpoon: up to 4 tabs per workspace, one key each
+    C("harpoon.add", "Add tab to Harpoon", "Harpoon", () => {
+      const t = listTab();
+      const result = Move.harpoonAdd(win, t);
+      if (result.added) toast(`Harpoon ${result.added}: ${shortTitle(t)}`);
+      else if (result.already) toast(`Already in Harpoon as ${result.already}`);
+      else harpoonMenu("Harpoon is full: remove a tab or put this one in its place");
+    }, { flow: true }),
+    C("harpoon.menu", "Harpoon…", "Harpoon", () => harpoonMenu(), { flow: true }),
+    C("harpoon.remove", "Remove tab from Harpoon", "Harpoon", () => {
+      const n = Move.harpoonIndex(win, listTab());
+      if (!n) return toast("This tab isn't in Harpoon");
+      Move.harpoonRemove(win, n);
+      toast(`Removed from Harpoon ${n}`);
+    }),
+    C("harpoon.clear", "Clear Harpoon for this workspace", "Harpoon", () => {
+      const n = Move.harpoon(win).length;
+      if (!n) return toast("Harpoon is already empty");
+      ui.confirm({ crumb: "Clear Harpoon", label: () => `Remove ${plural(n, "tab")} from Harpoon`, detail: "The tabs stay open", run: () => Move.harpoonClear(win) });
+    }, { flow: true }),
 
     // Workspaces
     D("ws.next", "Next workspace", "Workspaces", "cmd_zenWorkspaceForward"),
@@ -604,6 +760,32 @@ export function buildCommands(win, helpers) {
     C("copy.title", "Copy page title", "Copy", () => copy(win, gBrowser.selectedBrowser.contentTitle || tab().label)),
   ];
 
+  for (let n = 1; n <= Move.HARPOON_SLOTS; n++) {
+    list.push(C(`harpoon.${n}`, `Go to Harpoon ${n}`, "Harpoon", async () => {
+      if (!(await Move.harpoonGo(win, n))) toast(`Harpoon ${n} is empty`);
+    }));
+  }
+  list.push(C("mantra.keymaps", "Key bindings…", "Find", () => {
+    const { chords, vim } = helpers.bindings();
+    const row = (keys, id, kind) => {
+      const command = helpers.commandById(id);
+      return command && {
+        key: `keys:${kind}:${keys}`,
+        title: command.label,
+        sub: command.group,
+        acc: keys,
+        kind: "cmd",
+        glyph: kind === "vim" ? "⌨" : "⌘",
+        label: "Run command",
+        run: () => helpers.run(id),
+      };
+    };
+    ui.pick({
+      crumb: "Key bindings",
+      placeholder: "Search keys and commands…",
+      items: () => [...vim.map(([keys, id]) => row(keys, id, "vim")), ...chords.map(([keys, id]) => row(keys, id, "chord"))].filter(Boolean),
+    });
+  }, { flow: true }));
   for (let n = 1; n <= 9; n++) {
     list.push(C(`ws.${n}`, `Go to workspace ${n}`, "Workspaces", () => win.gZenWorkspaces?.shortcutSwitchTo(n - 1),
       { when: () => Ops.workspaceList(win).length >= n }));

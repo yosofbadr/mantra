@@ -33,9 +33,9 @@ try {
     allFrames: true,
     messageManagerGroups: ["browsers"],
     // Firefox only loads actors in web and file processes when they opt in.
-    // This is safe here because the parent accepts only fixed command names
-    // and single key names, and only from the selected tab in the focused
-    // window. See MantraParent.sys.mjs.
+    // This is safe here because the parent accepts only fixed command names,
+    // single key names and commands bound to normal-mode keys, and only from
+    // the selected tab in the focused window. See MantraParent.sys.mjs.
     safeForUntrustedWebProcess: true,
   });
   shareSidebarSide();

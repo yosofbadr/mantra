@@ -4,7 +4,8 @@ Keyboard control for [Zen browser](https://zen-browser.app). Mantra adds a comma
 
 - **Palette** (`⌘K`). One search over open tabs in every workspace, commands, Zen's own actions, workspaces, bookmarks, history, closed tabs, downloads, extensions and `about:` pages. If nothing matches, Enter opens the text as an address or a web search.
 - **Chords** (`⌘.`, then letters). They work from anywhere, even while you type in a page. If you pause, a menu lists the next keys.
-- **Vim layer** (optional). Hold `Space` as the leader when you're not typing. A tap still reaches the page, so video play/pause keeps working.
+- **Vim layer** (optional). Hold `Space` as the leader when you're not typing. A tap still reaches the page, so video play/pause keeps working. Normal-mode keys such as `H`, `L`, `x` and `m a` work outside text fields.
+- **Movement.** Harpoon (4 tabs per workspace, one key each), tab marks, a jump list across workspaces, and parent, child and sibling tabs by opener.
 
 Two themes: `clean` (default) and `terminal`. Both have the same features and keys.
 
@@ -70,7 +71,30 @@ Bulk tab changes can be undone: close, move to workspace, folder changes, pin, m
 | `z` folders | `n` new, `a` add, `x` take out, `r` rename, `u` unpack, `d` delete, `w` to workspace, … |
 | `u` interface | `c` compact, `s` sidebar side, `f` full screen, `T` Mantra theme, `v` vim layer, `o` open config, `r` reload config, … |
 | `y` copy | `y` URL, `m` Markdown link, `t` title |
-| single keys | `Space` tabs, `:` commands, `` ` `` last tab, `.` repeat last command, `U` undo |
+| `g` go to | `p` parent tab, `c` child tabs, `s` sibling tabs, `j` jump list, `m` marks, `M` mark this tab, `0` first tab, `$` last tab |
+| `h` Harpoon | `a` add tab, `h` list, `d` remove tab, `c` clear |
+| single keys | `Space` tabs, `:` commands, `` ` `` last tab, `.` repeat last command, `U` undo, `o` `i` back and forward in the jump list, `1`–`4` Harpoon slots |
+
+`b D` closes the tab and goes to the last used tab. `b P` closes it and goes to the tab that opened it. `f k` lists every key.
+
+## Vim layer keys
+
+With `"vim": true`, these work when you're not typing in a field:
+
+| Key | Action |
+|---|---|
+| `H` `L` | Previous and next tab |
+| `x` `X` | Close tab, reopen closed tab |
+| `<<` `>>` | Move tab up or down |
+| `g0` `g$` | First and last tab |
+| `Ctrl-o` `Ctrl-i` | Page back and forward |
+| `m` + letter, `'` + letter | Mark the tab, go back to it |
+| `:` | Commands |
+| `.` | Repeat last command |
+| `?` | List every key |
+| `Esc` | In a text field: leave the field |
+
+Change them with `vimKeys` in the config.
 
 The chord menu lists every key, and the palette shows each command's chord.
 
@@ -90,6 +114,8 @@ The chord menu lists every key, and the palette shows each command's chord.
 | `keys` | `{}` | Extra or changed chords: `{ "b x": "tab.close" }`. `null` removes a default. |
 | `aliases` | `{}` | Palette aliases: `{ "co": "tab.closeOthers" }` |
 | `favorites` | `[]` | Palette favorites. The actions panel adds and removes them. |
+| `vimKeys` | `{}` | Extra or changed vim layer keys: `{ "gn": "tab.next" }`. `null` removes a default. |
+| `afterClose` | `"zen"` | Tab shown after closing one: `"zen"`, `"last"` (last used) or `"parent"` (the tab that opened it) |
 
 Assign keys, set aliases and add favorites from the palette, and it writes this file for you.
 
@@ -102,11 +128,12 @@ Built and tested in a separate test profile only. Nothing is installed in a dail
 | Command registry, chord menu, config, dual-role Space | done |
 | Palette: tabs, commands, history, bookmarks, actions, frecency, previews | done |
 | Missing commands, more scopes, marks, filters, undo, query syntax, favorites, aliases, keys from the palette | done |
-| Movement, tidy and sessions, page pickers, automation, sidebar browse mode, page features | planned |
+| Movement: Harpoon, marks, jump list, opener relations, close and go, vim layer keys | done |
+| Tidy and sessions, page pickers, automation, sidebar browse mode, page features | planned |
 
 ## No network code
 
-Mantra makes no requests of its own: no update checks, telemetry, remote config or plugins. It reads history and bookmarks through Firefox's read-only database connection. A web search runs only when you pick the search row, and there are no search suggestions. The clipboard is read only when you run a quicklink that uses `{clipboard}`. Usage counts for ranking are in `<profile>/chrome/mantra-usage.json`.
+Mantra makes no requests of its own: no update checks, telemetry, remote config or plugins. It reads history and bookmarks through Firefox's read-only database connection. A web search runs only when you pick the search row, and there are no search suggestions. The clipboard is read only when you run a quicklink that uses `{clipboard}`. Usage counts for ranking are in `<profile>/chrome/mantra-usage.json`. Harpoon slots and marks are in `<profile>/chrome/mantra-state.json`. Picking a slot whose tab was closed opens that slot's saved URL.
 
 ## Layout
 
@@ -119,6 +146,9 @@ src/mantra/
   undo.sys.mjs          one undo step per bulk tab change
   browse.sys.mjs        closed tabs, downloads, about: pages, extensions, containers
   config.sys.mjs        <profile>/chrome/mantra.json
+  keys.sys.mjs          vim layer key names, sequences and the default keys
+  movement.sys.mjs      Harpoon, marks, jump list, opener relations
+  store.sys.mjs         <profile>/chrome/mantra-state.json
   actors/               page-side key handling (child) and its trust check (parent)
   palette/              palette UI, data sources, filters, query syntax,
                         fuzzy match, usage counts, CSS

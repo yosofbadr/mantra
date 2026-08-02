@@ -122,7 +122,7 @@ try:
     check("F dedup closed 2 copies", left == 1, left)
     undo_cmd()
     after = layout()
-    check("F undo reopens both, one in Test", after == before, [a for a in after if a[0] == "UndoDup"])
+    check("F undo reopens both, one in Test", after == before, (before, after))
     check("F undo stays in this workspace", ex("return gZenWorkspaces.activeWorkspace") == ws_start, ex("return gZenWorkspaces.activeWorkspace"))
     ex("if (window.__selBefore?.isConnected) gBrowser.selectedTab = window.__selBefore")
 

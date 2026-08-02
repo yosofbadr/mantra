@@ -5,6 +5,9 @@
 //   Mantra:Chord  start a chord ("leader", "space", or "space-hold",
 //                    which shows the menu right away)
 //   Mantra:Key    the next key of a chord the browser window has accepted
+//   Mantra:Normal a command bound to a normal-mode key of the vim layer,
+//                    with an optional one-letter argument. The browser
+//                    window checks it against the current key map.
 // The parent answers Mantra:ChordEnd so the page gets its keys back.
 // The browser window can also hand a running chord to this page with
 // continueChord(), when a command switched to this tab while Space is held.
@@ -27,6 +30,11 @@ export class MantraParent extends JSWindowActorParent {
       const key = data?.key;
       if (!win || typeof key !== "string" || !key || key.length > MAX_KEY_LENGTH) return this.#endChord();
       if (!win.mantra.chordKey({ key, ctrl: !!data.ctrl, alt: !!data.alt, meta: !!data.meta })) this.#endChord();
+    } else if (name === "Mantra:Normal") {
+      const { command, arg = null } = data ?? {};
+      if (!win || typeof command !== "string" || command.length > 60) return;
+      if (arg !== null && (typeof arg !== "string" || [...arg].length !== 1)) return;
+      this.#call(() => win.mantra.runVimKey(command, arg));
     }
   }
 

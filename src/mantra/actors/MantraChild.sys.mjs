@@ -16,10 +16,16 @@
 // With the vim layer on, Ctrl plus the key that points at the sidebar (h when
 // it's on the left, l when it's on the right) focuses the sidebar.
 //
+// With the vim layer on and nothing being typed, normal-mode keys ("H",
+// "x", "<C-o>", "m a") run commands. The table is in keys.sys.mjs plus the
+// config's "vimKeys". Esc in a text field leaves the field, after the page
+// had its chance to use Esc.
+//
 // The old page path ("MantraCommand" event) still works for
 // <Space>e and <Space>: while the vim layer is off.
 
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
+import { keyName, NormalMode, vimKeyMap } from "chrome://sine/content/mantra/keys.sys.mjs";
 
 const FROM_PAGE = new Set(["toggle-sidebar", "commands"]);
 const TRUSTED_KEY_WINDOW_MS = 500;
@@ -59,6 +65,7 @@ function settings() {
     leader: value?.leader ?? { key: ".", meta: true, ctrl: false, alt: false, shift: false },
     palette: value ? value.palette ?? null : { key: "k", meta: true, ctrl: false, alt: false, shift: false },
     sidebarRight: shared.get("mantra:sidebarRight") === true,
+    vimKeys: value?.vimKeys && typeof value.vimKeys === "object" ? value.vimKeys : vimKeyMap(),
   };
 }
 
@@ -80,6 +87,11 @@ export class MantraChild extends JSWindowActorChild {
   #space = null;
   // True while we dispatch a replayed Space, so we let it through.
   #replaying = false;
+  #normal = new NormalMode({
+    setTimeout,
+    clearTimeout,
+    run: (command, arg) => this.#send("Mantra:Normal", { command, arg }),
+  });
 
   handleEvent(event) {
     if (this.#replaying) return;
@@ -102,6 +114,7 @@ export class MantraChild extends JSWindowActorChild {
 
   didDestroy() {
     this.#clearSpace();
+    this.#normal.reset();
   }
 
   // Section: commands sent as a page event
@@ -140,7 +153,7 @@ export class MantraChild extends JSWindowActorChild {
     }
 
     if (event.isComposing || event.keyCode === 229) return;
-    const { vim, space, menuDelay, leader, palette, sidebarRight } = settings();
+    const { vim, space, menuDelay, leader, palette, sidebarRight, vimKeys } = settings();
 
     if (matchesShortcut(event, leader)) {
       this.#consume(event);
@@ -152,7 +165,10 @@ export class MantraChild extends JSWindowActorChild {
       if (!event.repeat) this.#send("Mantra:Run", { command: "palette" });
       return;
     }
-    if (!vim) return;
+    if (!vim) {
+      this.#normal.reset();
+      return;
+    }
 
     const typing = this.#isTyping();
     const ctrlOnly = event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
@@ -164,7 +180,19 @@ export class MantraChild extends JSWindowActorChild {
     }
 
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
-    if (event.key !== " " || !plain || typing) return;
+    if (typing) {
+      this.#normal.reset();
+      if (event.key === "Escape" && plain) this.#leaveFieldAfter(event);
+      return;
+    }
+    if (event.key !== " " || !plain) {
+      if (event.repeat && !this.#normal.pending) return;
+      this.#normal.setMap(vimKeys);
+      const name = keyName(event);
+      if (name && this.#normal.key(name)) this.#consume(event);
+      return;
+    }
+    this.#normal.reset();
     if (space === "leader") {
       if (this.#spaceHasMeaning()) return;
       this.#consume(event);
@@ -191,6 +219,16 @@ export class MantraChild extends JSWindowActorChild {
     if (!this.#heldKeys.delete(event.code) && !this.#chordAt) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+  }
+
+  // Esc in a text field: if the page didn't use it (closing its own popup),
+  // leave the field so normal-mode keys work again.
+  #leaveFieldAfter(event) {
+    const element = this.#activeElement();
+    setTimeout(() => {
+      if (event.defaultPrevented || this.#activeElement() !== element) return;
+      element?.blur?.();
+    }, 0);
   }
 
   // Section: dual-role Space

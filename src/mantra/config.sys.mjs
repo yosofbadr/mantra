@@ -4,6 +4,8 @@
 // A missing or broken file means defaults. Only this file is read or written.
 // No network code.
 
+import { splitSequence, vimKeyMap } from "./keys.sys.mjs";
+
 const FILE_NAME = "mantra.json";
 const SHARED_KEY = "mantra:keys";
 export const CHANGED_TOPIC = "mantra-config-changed";
@@ -41,11 +43,18 @@ export const DEFAULTS = Object.freeze({
   // Palette favorites, listed first when the search is empty and ranked
   // higher: [{ key: "cmd:tab.close", title: "Close tab", url: "" }].
   favorites: [],
+  // Vim layer keys outside text fields, added to or replacing the defaults
+  // in keys.sys.mjs: { "J": "tab.next", "x": null }. null removes a key.
+  vimKeys: {},
+  // Which tab to show after closing the current one with Mantra:
+  // "zen" (Zen decides), "last" (the last used tab) or "parent" (the tab
+  // that opened it, else the last used tab).
+  afterClose: "zen",
 });
 
 const MAX_FAVORITES = 50;
 
-let config = { ...DEFAULTS, keys: {}, aliases: {}, favorites: [] };
+let config = { ...DEFAULTS, keys: {}, aliases: {}, favorites: [], vimKeys: {} };
 let loaded = null;
 
 function filePath() {
@@ -83,7 +92,7 @@ export function parseShortcut(text) {
 }
 
 function clean(raw) {
-  const next = { ...DEFAULTS, keys: {}, aliases: {}, favorites: [] };
+  const next = { ...DEFAULTS, keys: {}, aliases: {}, favorites: [], vimKeys: {} };
   if (!raw || typeof raw !== "object") return next;
   if (typeof raw.vim === "boolean") next.vim = raw.vim;
   if (raw.space === "dual" || raw.space === "leader") next.space = raw.space;
@@ -110,6 +119,12 @@ function clean(raw) {
       .slice(0, MAX_FAVORITES)
       .map(f => ({ key: f.key, title: typeof f.title === "string" ? f.title : f.key, url: typeof f.url === "string" ? f.url : "" }));
   }
+  if (raw.vimKeys && typeof raw.vimKeys === "object" && !Array.isArray(raw.vimKeys)) {
+    for (const [sequence, id] of Object.entries(raw.vimKeys)) {
+      if (sequence && splitSequence(sequence).join("") === sequence && (id === null || typeof id === "string")) next.vimKeys[sequence] = id;
+    }
+  }
+  if (["zen", "last", "parent"].includes(raw.afterClose)) next.afterClose = raw.afterClose;
   return next;
 }
 
@@ -123,6 +138,7 @@ function share() {
     spaceFollowMs: config.spaceFollowMs,
     leader: parseShortcut(config.leader),
     palette: parseShortcut(config.palette),
+    vimKeys: vimKeyMap(config.vimKeys),
   });
   Services.ppmm.sharedData.flush();
 }

@@ -5,7 +5,8 @@
 
 // Chords for everyone: the leader (default Cmd+.) then letters. Pause and a
 // menu shows the next keys. With the vim layer on, Space is a second leader
-// when you're not typing, and Ctrl-h/l move focus between sidebar and page.
+// when you're not typing, Ctrl-h/l move focus between sidebar and page, and
+// normal-mode keys (keys.sys.mjs) work when nothing in the UI has focus.
 //
 // Cmd+K (or ␣ ␣, ␣ :, ␣ f f) opens the palette from palette/palette.sys.mjs.
 //
@@ -21,6 +22,9 @@
   const Config = ChromeUtils.importESModule(`${BASE}config.sys.mjs`);
   const Registry = ChromeUtils.importESModule(`${BASE}commands.sys.mjs`);
   const PaletteModule = ChromeUtils.importESModule(`${BASE}palette/palette.sys.mjs`);
+  const Keys = ChromeUtils.importESModule(`${BASE}keys.sys.mjs`);
+  const Move = ChromeUtils.importESModule(`${BASE}movement.sys.mjs`);
+  const Store = ChromeUtils.importESModule(`${BASE}store.sys.mjs`);
   const HTML = "http://www.w3.org/1999/xhtml";
   const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "OS", "AltGraph"]);
   const TEXT_ELEMENTS = new Set(["input", "textarea", "search-textbox", "moz-input-box", "moz-input-search"]);
@@ -90,8 +94,23 @@
       refresh: () => palette?.refresh(),
     },
     repeat() {
-      if (lastCommand) runCommand(lastCommand);
+      if (lastCommand) runCommand(lastCommand.command, lastCommand.arg);
       else toast("Nothing to repeat yet");
+    },
+    config: () => Config.getConfig(),
+    commandById: id => commands.get(id) ?? null,
+    run(id) {
+      const command = commands.get(id);
+      if (command) return runCommand(command);
+    },
+    // Every binding, for the key list: chords as "⌘. b d" text and
+    // normal-mode keys, each with its command id.
+    bindings() {
+      const lead = Config.getConfig().vim ? "␣" : leaderLabel("leader");
+      const chords = Object.entries(currentKeys())
+        .map(([chord, id]) => [`${lead} ${chord === " " ? "␣" : chord.split(" ").map(k => KEY_NAMES[k === "Space" ? " " : k] ?? k).join(" ")}`, id]);
+      const vim = Object.entries(vimMap()).map(([keys, id]) => [Config.getConfig().vim ? keys : `${keys} (vim layer off)`, id]);
+      return { chords, vim };
     },
     async toggleVim() {
       const on = !Config.getConfig().vim;
@@ -210,16 +229,17 @@
     }
   }
 
-  function runCommand(command) {
+  // arg: the letter a normal-mode key such as "m a" adds, or undefined.
+  function runCommand(command, arg) {
     if (!available(command)) {
       toast(`${command.label}: not available here`);
       return;
     }
-    if (command.id !== "repeat") lastCommand = command;
+    if (command.id !== "repeat") lastCommand = { command, arg };
     // Returns the command's promise, so the palette can wait for a step
     // command that loads its list first.
     try {
-      const result = command.run();
+      const result = command.run(arg ?? undefined);
       return result?.catch ? result.catch(error => commandFailed(command, error)) : result;
     } catch (error) {
       commandFailed(command, error);
@@ -400,8 +420,13 @@
   }
 
   function onTabSelect() {
+    Move.noteSelected(window, gBrowser.selectedTab);
     if (chord?.repeating && spaceDown) moveChordToSelectedTab();
     else endChord();
+  }
+
+  function onTabOpen(event) {
+    Move.noteOpened(event.target);
   }
 
   function leaderLabel(source) {
@@ -572,6 +597,24 @@
     toastTimer = setTimeout(() => (toastBox.hidden = true), 2000);
   }
 
+  // Section: normal-mode keys
+
+  function vimMap() {
+    return Keys.vimKeyMap(Config.getConfig().vimKeys);
+  }
+
+  // A normal-mode key from a page or the browser UI. Runs only commands
+  // bound to a key right now.
+  function runVimKey(id, arg = null) {
+    if (!Config.getConfig().vim || !Keys.allowedNormal(vimMap(), id, arg)) return false;
+    const command = commands.get(id);
+    if (!command) return false;
+    runCommand(command, arg ?? undefined);
+    return true;
+  }
+
+  const chromeNormal = new Keys.NormalMode({ setTimeout, clearTimeout, run: (id, arg) => runVimKey(id, arg) });
+
   // Section: window API, used by the parent actor
 
   const LEGACY = {
@@ -599,6 +642,7 @@
     },
     startChord,
     chordKey,
+    runVimKey,
     // Ids of commands that apply right now (for tests and scripts).
     available: () => [...commands.values()].filter(available).map(c => c.id),
     get chordActive() {
@@ -730,17 +774,27 @@
     }
 
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
-    if (event.key === " " && plain && chromeIsIdle()) {
-      consume(event);
-      if (event.repeat) return;
-      const { space, menuDelay } = Config.getConfig();
-      if (space === "leader") {
-        startChord("space");
-        return;
-      }
-      const timer = setTimeout(() => startChord("space-hold"), Math.max(SPACE_HOLD_MIN_MS, menuDelay));
-      spacePending = { held: true, timer };
+    if (!chromeIsIdle()) {
+      chromeNormal.reset();
+      return;
     }
+    if (event.key !== " " || !plain) {
+      if (event.repeat && !chromeNormal.pending) return;
+      chromeNormal.setMap(vimMap());
+      const name = Keys.keyName(event);
+      if (name && chromeNormal.key(name)) consume(event);
+      return;
+    }
+    chromeNormal.reset();
+    consume(event);
+    if (event.repeat) return;
+    const { space, menuDelay } = Config.getConfig();
+    if (space === "leader") {
+      startChord("space");
+      return;
+    }
+    const timer = setTimeout(() => startChord("space-hold"), Math.max(SPACE_HOLD_MIN_MS, menuDelay));
+    spacePending = { held: true, timer };
   }
 
   // A click outside the menu, switching tabs or leaving the window ends a chord.
@@ -778,6 +832,9 @@
     endChord();
   });
   gBrowser.tabContainer.addEventListener("TabSelect", onTabSelect);
+  gBrowser.tabContainer.addEventListener("TabOpen", onTabOpen);
+  Store.load();
+  Move.noteSelected(window, gBrowser.selectedTab);
   Services.obs.addObserver(observer, Config.CHANGED_TOPIC);
   Services.obs.addObserver(observer, "browser-search-engine-modified");
 
@@ -787,6 +844,8 @@
     root.removeEventListener("keydown", onKeyDown, true);
     root.removeEventListener("keyup", onKeyUp, true);
     clearSpace();
+    chromeNormal.reset();
+    Store.flush();
     Services.obs.removeObserver(observer, Config.CHANGED_TOPIC);
     Services.obs.removeObserver(observer, "browser-search-engine-modified");
     delete window.mantra;
