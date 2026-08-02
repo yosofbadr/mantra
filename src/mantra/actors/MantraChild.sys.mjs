@@ -21,11 +21,16 @@
 // config's "vimKeys". Esc in a text field leaves the field, after the page
 // had its chance to use Esc.
 //
+// It answers the browser window's requests for page data (links, headings,
+// text matches, media) and acts on one item when asked. Requests only come
+// from the browser window; the page can't send them. See pagedata.sys.mjs.
+//
 // The old page path ("MantraCommand" event) still works for
 // <Space>e and <Space>: while the vim layer is off.
 
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { keyName, NormalMode, vimKeyMap } from "chrome://sine/content/mantra/keys.sys.mjs";
+import * as Page from "chrome://sine/content/mantra/pagedata.sys.mjs";
 
 const FROM_PAGE = new Set(["toggle-sidebar", "commands"]);
 const TRUSTED_KEY_WINDOW_MS = 500;
@@ -100,7 +105,10 @@ export class MantraChild extends JSWindowActorChild {
     else if (event.type === "MantraCommand") this.#onPageCommand(event);
   }
 
-  receiveMessage({ name }) {
+  #elements = new Page.ElementTable();
+
+  receiveMessage({ name, data }) {
+    if (name === "Mantra:Page") return this.#page(data ?? {});
     if (name === "Mantra:ChordEnd") {
       this.#chordAt = 0;
     } else if (name === "Mantra:ChordContinue") {
@@ -109,6 +117,24 @@ export class MantraChild extends JSWindowActorChild {
       this.#clearSpace();
       this.#heldKeys.add("Space");
       this.#chordAt = Date.now();
+    }
+  }
+
+  // A request for page data. Returns the answer to the browser window.
+  #page({ op, id, text, index, action, value }) {
+    const doc = this.document;
+    if (!doc) return null;
+    const num = n => (Number.isInteger(n) && n >= 0 ? n : -1);
+    switch (op) {
+      case "links": return Page.links(doc, this.#elements);
+      case "clickLink": return Page.clickLink(this.#elements, num(id));
+      case "headings": return Page.headings(doc, this.#elements);
+      case "scrollToHeading": return Page.scrollToHeading(this.#elements, num(id));
+      case "findText": return Page.findText(doc, String(text ?? "").slice(0, 200));
+      case "revealText": return Page.revealText(doc, String(text ?? "").slice(0, 200), num(index));
+      case "media": return Page.media(doc);
+      case "mediaDo": return Page.mediaDo(doc, String(action), Number(value));
+      default: return null;
     }
   }
 

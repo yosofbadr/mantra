@@ -64,8 +64,8 @@ Bulk tab changes can be undone: close, move to workspace, folder changes, pin, m
 
 | Group | Keys |
 |---|---|
-| `b` tabs | `d` close, `o` close others, `u` reopen, `c` duplicate, `p` pin, `m` mute, `x` close duplicates, `s` sort, `g` group by site, `w` to workspace, `C` open in container, … |
-| `f` find | `f` everything, `t` tabs, `c` commands, `h` history, `b` bookmarks, `r` closed, `d` downloads, `x` extensions, `p` about: pages, `u` URL |
+| `b` tabs | `d` close, `o` close others, `u` reopen, `c` duplicate, `p` pin, `m` mute, `a` media, `x` close duplicates, `s` sort, `g` group by site, `w` to workspace, `C` open in container, … |
+| `f` find | `f` everything, `t` tabs, `c` commands, `h` history, `b` bookmarks, `r` closed, `d` downloads, `x` extensions, `p` about: pages, `u` URL, `l` links on the page, `o` page outline, `g` text in open tabs, `a` tab playing sound |
 | `Tab` workspaces | `]` `[` next and previous, `1`–`9` by number, `n` new, `s` switch, `r` rename, `d` delete, … |
 | `w` split view | `v` vertical, `s` horizontal, `g` grid, `w` with a tab, `r` rotate, `f` flip, `=` even sizes, `d` off, … |
 | `z` folders | `n` new, `a` add, `x` take out, `r` rename, `u` unpack, `d` delete, `w` to workspace, … |
@@ -113,6 +113,15 @@ The chord menu lists every key, and the palette shows each command's chord.
 
 Only http, https, file, about, data, view-source and moz-extension addresses are saved. Blank pages and the new tab page are skipped.
 
+## Page lists and media
+
+- **Links** (`f l`) lists the links you can see on the page, the ones on screen first. Enter follows the link as a click would. `⌘↵` opens it in a background tab. The actions also open it beside this tab in a split, or copy it.
+- **Outline** (`f o`) lists the page's headings, with "you are here" on the one you're reading. Enter scrolls to it. "Copy link to heading" copies the address with the heading's anchor.
+- **Text in open tabs** (`f g`) searches the text of every loaded tab. Enter goes to the tab and selects the match. Unloaded tabs aren't searched, because that would load them.
+- **Media** (`b a`) lists tabs with audio or video: playing now, played before, or the tab you're on. Each row shows play state, time, speed and mute. The actions play or pause, go back or forward 10 seconds, change speed, mute, go to the tab, or pause everything else, without leaving the tab you're on. "Play or pause media" and "Pause media in every tab" are in the palette too.
+
+The page's own text never becomes HTML in the palette. Play and link clicks from the palette count as a click on the page, so autoplay rules allow them and Back still returns to the page.
+
 ## Config
 
 `<profile>/chrome/mantra.json`. A missing file means defaults. "Reload Mantra config" (`⌘. u r`) re-reads it. Mantra won't overwrite a file that isn't valid JSON. It shows a toast instead.
@@ -148,7 +157,8 @@ Built and tested in a separate test profile only. Nothing is installed in a dail
 | Missing commands, more scopes, marks, filters, undo, query syntax, favorites, aliases, keys from the palette | done |
 | Movement: Harpoon, marks, jump list, opener relations, close and go, vim layer keys | done |
 | Tidy and sessions: stash, old tabs, sites, memory, sessions, snapshots, sort preview, duplicate notice | done |
-| Page pickers, automation, sidebar browse mode, page features | planned |
+| Page lists and media: links, outline, text in open tabs, media list | done |
+| Automation, sidebar browse mode, page features | planned |
 
 ## No network code
 
@@ -169,7 +179,9 @@ src/mantra/
   movement.sys.mjs      Harpoon, marks, jump list, opener relations
   store.sys.mjs         <profile>/chrome/mantra-state.json
   tidy.sys.mjs          stash, cleanup lists, sessions, snapshots
-  actors/               page-side key handling (child) and its trust check (parent)
+  page.sys.mjs          asks pages for links, headings, text and media
+  pagedata.sys.mjs      reads those inside the page (loaded by the child actor)
+  actors/               page-side keys and page lists (child), trust check (parent)
   palette/              palette UI, data sources, filters, query syntax,
                         fuzzy match, usage counts, CSS
 docs/                   design doc and the clickable palette mockup

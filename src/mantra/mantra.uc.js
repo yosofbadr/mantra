@@ -27,6 +27,7 @@
   const Store = ChromeUtils.importESModule(`${BASE}store.sys.mjs`);
   const Tidy = ChromeUtils.importESModule(`${BASE}tidy.sys.mjs`);
   const Ops = ChromeUtils.importESModule(`${BASE}ops.sys.mjs`);
+  const Page = ChromeUtils.importESModule(`${BASE}page.sys.mjs`);
   const HTML = "http://www.w3.org/1999/xhtml";
   const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "OS", "AltGraph"]);
   const TEXT_ELEMENTS = new Set(["input", "textarea", "search-textbox", "moz-input-box", "moz-input-search"]);
@@ -430,6 +431,11 @@
   function onTabOpen(event) {
     Move.noteOpened(event.target);
     freshTabs.add(event.target);
+  }
+
+  // The media list keeps tabs that played sound, after they pause.
+  function onTabAttrModified(event) {
+    if (event.detail?.changed?.includes("soundplaying")) Page.noteSound(event.target);
   }
 
   // Section: duplicate notice
@@ -877,6 +883,7 @@
   });
   gBrowser.tabContainer.addEventListener("TabSelect", onTabSelect);
   gBrowser.tabContainer.addEventListener("TabOpen", onTabOpen);
+  gBrowser.tabContainer.addEventListener("TabAttrModified", onTabAttrModified);
   gBrowser.tabContainer.addEventListener("SSTabRestoring", onTabRestoring);
   gBrowser.addTabsProgressListener(duplicateListener);
   Store.load();

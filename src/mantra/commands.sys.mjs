@@ -10,6 +10,7 @@ import * as Undo from "./undo.sys.mjs";
 import * as Usage from "./palette/usage.sys.mjs";
 import * as Move from "./movement.sys.mjs";
 import * as Tidy from "./tidy.sys.mjs";
+import * as Page from "./page.sys.mjs";
 
 // Chord prefix -> group name shown in the chord menu.
 export const GROUPS = Object.freeze({
@@ -81,7 +82,7 @@ export const DEFAULT_KEYS = Object.freeze({
   "b p": "tab.pin",
   "b m": "tab.mute",
   "b M": "tab.muteOthers",
-  "b a": "tab.playing",
+  "b a": "media.hub",
   "b e": "tab.essential",
   "b R": "tab.rename",
   "b i": "tab.icon",
@@ -106,6 +107,9 @@ export const DEFAULT_KEYS = Object.freeze({
   "f b": "find.bookmarks",
   "f h": "find.history",
   "f a": "tab.playing",
+  "f l": "find.links",
+  "f o": "find.outline",
+  "f g": "find.inTabs",
   "f r": "find.closed",
   "f d": "find.downloads",
   "f x": "find.extensions",
@@ -470,6 +474,74 @@ export function buildCommands(win, helpers) {
     ],
   }));
 
+  // Page pickers: links, headings and text matches read from the page.
+  const copyText = (text, what) => {
+    Sources.copy(text);
+    toast(`Copied ${what}`);
+  };
+  const openFromPage = (t, url, select) => {
+    if (!Page.openLink(win, t, url, { select })) toast("Mantra only opens http and https links");
+  };
+  const linkRows = (t, list) => list.map(l => ({
+    key: `link:${l.id}`,
+    title: l.text || l.url,
+    sub: l.url,
+    icon: Sources.pageIcon(l.url),
+    acc: l.newTab ? "new tab" : l.onScreen ? "on screen" : "",
+    actions: [
+      { label: "Open link", hint: "↵", run: async () => {
+        const answer = await Page.request(t, { op: "clickLink", id: l.id });
+        // Gone: the page changed since the list was made.
+        if (answer?.newTab || answer?.gone || !answer) openFromPage(t, l.url, true);
+      } },
+      { label: "Open in a new tab", hint: "⌘↵", keep: true, run: () => openFromPage(t, l.url, false) },
+      { label: "Open in a new tab and show it", run: () => openFromPage(t, l.url, true) },
+      { label: "Open beside this tab", run: () => {
+        const added = Page.openLink(win, t, l.url);
+        if (added) Sources.splitWithSelected(win, added);
+      } },
+      { label: "Copy link", run: () => copyText(l.url, "link") },
+    ],
+  }));
+  const headingRows = (t, list) => list.map(h => ({
+    key: `heading:${h.id}`,
+    title: `${"\u2003".repeat(Math.min(h.level - 1, 4))}${h.text}`,
+    glyph: `H${h.level}`,
+    acc: h.here ? "you are here" : "",
+    actions: [
+      { label: "Go to heading", hint: "↵", run: () => Page.request(t, { op: "scrollToHeading", id: h.id }) },
+      ...(h.anchor ? [{ label: "Copy link to heading", run: () => {
+        const url = Sources.tabUrl(t).replace(/#.*$/, "");
+        copyText(`${url}#${encodeURIComponent(h.anchor)}`, "link to heading");
+      } }] : []),
+    ],
+  }));
+  const matchRows = (text, found) => found.flatMap(({ tab: t, count, items }) => items
+    .filter(() => t.isConnected && !t.closing)
+    .map((m, i) => ({
+      key: `match:${Move.tabId(t)}:${m.index}`,
+      title: `${m.before}${m.match}${m.after}`,
+      sub: t.label,
+      icon: Sources.iconForTab(win, t),
+      acc: i === 0 ? `${count}${count >= 999 ? "+" : ""} ${count === 1 ? "match" : "matches"}` : "",
+      actions: [
+        { label: "Show match", hint: "↵", run: async () => {
+          await Sources.switchToTab(win, t);
+          const answer = await Page.request(t, { op: "revealText", text, index: m.index });
+          if (!answer?.ok) toast("That text is no longer on the page");
+        } },
+        { label: "Switch to tab", run: () => Sources.switchToTab(win, t) },
+      ],
+    })));
+  // "▶ 1:23 / 4:56 · 1.5× · muted"
+  const mediaText = (t, s) => {
+    const muted = t.hasAttribute("muted") || s?.muted ? "muted" : "";
+    if (!s) return [t.hasAttribute("soundplaying") ? "playing sound" : "", muted].filter(Boolean).join(" · ");
+    const time = `${s.paused ? "paused" : "▶"} ${Page.timeText(s.time)}${s.duration ? ` / ${Page.timeText(s.duration)}` : ""}`;
+    const rate = Math.abs(s.rate - 1) > 0.001 ? `${s.rate}×` : "";
+    return [time, rate, muted].filter(Boolean).join(" · ");
+  };
+
   const snapshotWorkspaces = snap => ui.pick({
     crumb: `Snapshot ${Tidy.whenText(snap.created)}`,
     placeholder: "Pick a workspace to restore…",
@@ -519,6 +591,33 @@ export function buildCommands(win, helpers) {
     C("find.commands", "Find commands", "Find", () => helpers.openPalette(">"), { hidden: true }),
     C("find.bookmarks", "Find bookmarks", "Find", () => helpers.openPalette("*"), { hidden: true }),
     C("find.history", "Find in history", "Find", () => helpers.openPalette("#"), { hidden: true }),
+    C("find.links", "Links on this page…", "Find", async () => {
+      const t = tab();
+      const list = await Page.links(t);
+      if (!list) return toast("Mantra can't read this page");
+      if (!list.length) return toast("No links on this page");
+      ui.pick({ crumb: "Links", placeholder: "Search links by text or address…", empty: "No links.", items: () => linkRows(t, list) });
+    }, { flow: true }),
+    C("find.outline", "Headings on this page…", "Find", async () => {
+      const t = tab();
+      const list = await Page.headings(t);
+      if (!list) return toast("Mantra can't read this page");
+      if (!list.length) return toast("No headings on this page");
+      ui.pick({ crumb: "Outline", placeholder: "Search headings…", empty: "No headings.", items: () => headingRows(t, list) });
+    }, { flow: true }),
+    C("find.inTabs", "Find text in open tabs…", "Find", () => ui.ask({
+      crumb: "Find in tabs",
+      placeholder: "Text to find…",
+      hint: "Type text, then press Enter to search loaded tabs",
+      label: text => `Find "${text}" in loaded tabs`,
+      verb: "Find",
+      flow: true,
+      submit: async text => {
+        const found = await Page.findInTabs(win, text);
+        if (!found.length) return toast(`No loaded tab has "${text}"`);
+        ui.pick({ crumb: `"${text}"`, placeholder: "Filter matches…", empty: "No matches.", items: () => matchRows(text, found) });
+      },
+    }), { flow: true }),
     C("find.closed", "Recently closed tabs and windows", "Find", () => helpers.openPalette("<")),
     C("find.downloads", "Downloads…", "Find", async () => {
       const list = await Browse.downloads();
@@ -619,6 +718,66 @@ export function buildCommands(win, helpers) {
       if (playing.length === 1) return Sources.switchToTab(win, playing[0]);
       ui.pick({ crumb: "Playing sound", placeholder: "Pick a tab…", items: () => Ops.playingTabs(win).map(t => ({ tab: t })) });
     }, { flow: true }),
+    C("media.hub", "Media in tabs…", "Tabs", async () => {
+      let list = await Page.mediaTabs(win);
+      if (!list.length) return toast("No tab has audio or video");
+      const reload = async () => {
+        list = await Page.mediaTabs(win);
+        ui.refresh();
+      };
+      const act = (t, action, value) => async () => {
+        const answer = await Page.mediaDo(t, action, value);
+        if (answer?.blocked) toast("The page didn't allow play. Go to the tab and press play there.");
+        await reload();
+      };
+      ui.pick({
+        crumb: "Media",
+        placeholder: "Tabs with audio or video…",
+        empty: "No media left.",
+        items: () => list.filter(r => r.tab.isConnected && !r.tab.closing).map(({ tab: t, media: m }) => {
+          const s = m?.state;
+          const controls = s ? [
+            { label: s.paused ? "Play" : "Pause", hint: "↵", keep: true, run: act(t, "toggle") },
+            { label: "Back 10 seconds", keep: true, run: act(t, "seek", -10) },
+            { label: "Forward 10 seconds", keep: true, run: act(t, "seek", 10) },
+            { label: "Faster", keep: true, run: act(t, "rate", 1) },
+            { label: "Slower", keep: true, run: act(t, "rate", -1) },
+            ...(Math.abs(s.rate - 1) > 0.001 ? [{ label: "Normal speed", keep: true, run: act(t, "rate", 0) }] : []),
+            { label: "Start again", keep: true, run: act(t, "restart") },
+          ] : [];
+          return {
+            tab: t,
+            key: `media:${Move.tabId(t)}`,
+            acc: mediaText(t, s),
+            actions: [
+              ...controls,
+              { label: t.hasAttribute("muted") ? "Unmute tab" : "Mute tab", keep: true, run: async () => {
+                t.toggleMuteAudio();
+                await reload();
+              } },
+              { label: "Go to tab", ...(s ? {} : { hint: "↵" }), run: () => Sources.switchToTab(win, t) },
+              { label: "Pause everything else", keep: true, run: async () => {
+                await Page.pauseAll(win, t);
+                await reload();
+              } },
+            ],
+          };
+        }),
+      });
+    }, { flow: true }),
+    C("media.toggle", "Play or pause media", "Tabs", async () => {
+      // The tab you're on, else the tab playing sound.
+      const current = tab();
+      const target = (await Page.tabMedia(current)) ? current : Ops.playingTabs(win)[0];
+      if (!target) return toast("No audio or video to play or pause");
+      const answer = await Page.mediaDo(target, "toggle");
+      if (answer?.blocked) return toast("The page didn't allow play. Press play on the page.");
+      if (answer?.state && target !== current) toast(`${answer.state.paused ? "Paused" : "Playing"}: ${target.label}`);
+    }),
+    C("media.pauseAll", "Pause media in every tab", "Tabs", async () => {
+      const n = await Page.pauseAll(win);
+      toast(n ? `Paused ${plural(n, "tab")}` : "Nothing is playing");
+    }),
     C("tab.unload", "Unload tab to save memory", "Tabs", () => Ops.unloadTabs(win, [listTab()])),
     C("tab.unloadOthers", "Unload other tabs in this workspace", "Tabs", async () => {
       const current = listTab();

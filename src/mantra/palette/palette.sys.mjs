@@ -293,7 +293,9 @@ class Palette {
 
   // spec.type:
   //   "pick"    { items: () => rows, filter = true }
-  //   "ask"     { value, submit(text), label(text) } one row that runs submit
+  //   "ask"     { value, submit(text), label(text) } one row that runs submit.
+  //             verb names the row's action ("Save"). flow: true when
+  //             submit opens another step.
   //   "confirm" { label(tabs), detail, tabs, run(tabs) } with an optional tab
   //             list you can trim before confirming. note(tab) adds text to
   //             a tab's row. trim: false shows the list without "Leave this
@@ -310,7 +312,7 @@ class Palette {
         items: query => {
           const text = query.trim();
           if (!text) return [this.#rowItem({ key: "ask", title: spec.hint ?? "Type, then press Enter", glyph: "✎" })];
-          return [this.#rowItem({ key: "ask", title: spec.label ? spec.label(text) : text, glyph: "✎", run: () => spec.submit(text), label: "Save" })];
+          return [this.#rowItem({ key: "ask", title: spec.label ? spec.label(text) : text, glyph: "✎", run: () => spec.submit(text), label: spec.verb ?? "Save", flow: !!spec.flow })];
         },
       };
     }

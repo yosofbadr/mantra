@@ -51,7 +51,7 @@ export class MantraParent extends JSWindowActorParent {
     // topChromeWindow, not embedderElement.ownerGlobal: the latter is null
     // here for pages in content processes.
     const top = this.browsingContext?.top;
-    const win = top?.topChromeWindow ?? top?.embedderElement?.ownerGlobal ?? null;
+    const win = top?.topChromeWindow ?? top?.embedderElement?.ownerDocument?.defaultView ?? null;
     if (!win || win.closed || !win.gBrowser || !win.mantra) return null;
     if (!top || top !== win.gBrowser.selectedBrowser?.browsingContext) return null;
     if (Services.focus.activeWindow !== win) return null;
