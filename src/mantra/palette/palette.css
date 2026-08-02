@@ -211,6 +211,7 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
 #zl-pal .zp-mark { display: none; flex: none; width: 14px; justify-content: center; font-size: 11px; font-weight: 700; color: transparent; }
 #zl-pal[marking] .zp-mark { display: inline-flex; }
 #zl-pal.zl-clean .zp-row.marked { background: light-dark(rgba(0, 0, 0, .05), rgba(255, 255, 255, .06)); }
+#zl-pal.zl-clean .zp-row.marked.cur { background: var(--zp-cur); }
 #zl-pal.zl-clean .zp-row.marked .zp-mark { color: var(--zp-match); }
 #zl-pal.zl-clean .zp-marks { font-size: 12px; padding: 3px 8px; border-radius: 6px; background: var(--zp-hover); flex: none; }
 #zl-pal.zl-terminal .zp-row.marked .zp-mark,

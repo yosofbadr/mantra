@@ -1,5 +1,7 @@
 """Split view: the split commands and pane resizing.
 A: with one tab, ⌘. w v asks for the other tab, then splits side by side.
+   In that list one row shows as selected (none look marked), ↓ and the
+   mouse move the selection.
 B: ⌘. w > > (one leader, two presses) makes this pane 10% wider; after a
    pause, ⌘. w < takes 5% back; ⌘. w + says there is no pane above or below;
    ⌘. w = makes the panes the same size again.
@@ -13,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
 
 results = []
+DOWN = "\ue015"
 def check(name, ok, detail=""):
     ok = bool(ok); results.append(ok)
     print(("PASS " if ok else "FAIL ") + name, "" if ok else detail, flush=True)
@@ -55,6 +58,19 @@ try:
     leader("w", "v", wait=0.8)
     check("A w v with one tab asks for the other tab", is_open() and "beside" in ex("return document.querySelector('#zl-pal .zp-input').placeholder"),
           ex("return document.querySelector('#zl-pal .zp-input')?.placeholder"))
+    ROWS = """return [...document.querySelectorAll('#zl-pal .zp-row')].map(r => ({ cur: r.classList.contains('cur'), marked: r.classList.contains('marked'), bg: getComputedStyle(r).backgroundColor }))"""
+    def shows_one(rows, at):
+        others = [r["bg"] for i, r in enumerate(rows) if i != at]
+        return len(rows) >= 2 and not any(r["marked"] for r in rows) and [r["cur"] for r in rows].index(True) == at and rows[at]["bg"] not in others
+    rows = ex(ROWS)
+    check("A the first row shows as selected, no row looks marked", shows_one(rows, 0), rows)
+    keys(DOWN)
+    rows = ex(ROWS)
+    check("A ↓ selects the next row", shows_one(rows, 1), rows)
+    ex("""const row = document.querySelectorAll('#zl-pal .zp-row')[0]; const b = row.getBoundingClientRect();
+      row.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: b.left + 20, clientY: b.top + b.height / 2 }))"""); time.sleep(0.3)
+    rows = ex(ROWS)
+    check("A the mouse selects the row under it", shows_one(rows, 0), rows)
     typ("L1B", wait=0.6); keys(ENTER, wait=1.0)
     s = split()
     check("A splits side by side", s and s["type"] == "vsep" and sorted(s["tabs"]) == ["L1A", "L1B"] and s["sizes"] == [50, 50], s)

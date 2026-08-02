@@ -135,6 +135,9 @@ try:
     ex("gBrowser.tabContainer.removeEventListener('TabOpen', window.__k1Listen)")
     check("C selected text is searched at once", "youtube.com/results" in (url or "") and "kittens" in (url or ""), url)
     check("C palette stays closed", not is_open())
+    # The search tab can't load offline and takes focus when it gives up,
+    # which would close the next palette. Close it now.
+    ex("if (window.__k1Tab?.isConnected) gBrowser.removeTab(window.__k1Tab)"); time.sleep(0.5)
 
     # D: a confirm step has nothing to search, so its field takes no text.
     # (Esc backs out; Enter is never pressed here.)

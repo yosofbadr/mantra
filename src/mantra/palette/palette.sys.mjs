@@ -1495,7 +1495,8 @@ class Palette {
     this.#el.marks.textContent = count ? `${count} marked` : "";
     this.#el.list.querySelectorAll(".zp-row").forEach(row => {
       const item = this.#results.flat[Number(row.dataset.index)];
-      row.classList.toggle("marked", !!item && view.marked?.has(item.key));
+      // A bare undefined would flip the class instead of clearing it.
+      row.classList.toggle("marked", !!(item && view.marked?.has(item.key)));
     });
     this.#renderFoot(this.#current());
   }
