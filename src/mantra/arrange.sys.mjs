@@ -5,8 +5,10 @@
 // on that side, 1-9 place it on a preset part of the screen, r rotates,
 // f flips, = evens the sizes. Cells (Tab): the arrows move a cursor on a
 // 6x4 grid, Space starts a box, Enter places the pane in it. The other
-// panes fill the rest. Every change shows in the split at once. Closing
-// the card keeps the layout, and one Undo puts back the layout from before.
+// panes fill the rest. While a box is drawn, the card shows where every
+// pane would go, or why the box can't work. Every change shows in the
+// split at once. Closing the card keeps the layout, and one Undo puts back
+// the layout from before.
 
 import * as Ops from "./ops.sys.mjs";
 
@@ -37,6 +39,7 @@ const ARROWS = {
 const HINTS = {
   panes: "Arrows pick · ⇧ swap · 1–9 place · Tab cells · Enter done",
   cells: "Arrows move · Space start · Enter place · Esc back",
+  drawing: "Arrows size · Enter place · Esc clear",
 };
 
 // Section: layout math (no DOM, no Zen)
@@ -99,6 +102,47 @@ export function treeOf(items, make, box = { c0: 0, r0: 0, c1: COLS, r1: ROWS }) 
   return null;
 }
 
+// The cells outside box, in reading order. true = free.
+function freeCells(box) {
+  const free = [];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) free.push(!(c >= box.c0 && c < box.c1 && r >= box.r0 && r < box.r1));
+  }
+  return free;
+}
+
+// The number of separate free areas (cells touching side by side).
+function countGaps(free) {
+  const seen = free.map(f => !f);
+  let gaps = 0;
+  for (let i = 0; i < seen.length; i++) {
+    if (seen[i]) continue;
+    gaps++;
+    const stack = [i];
+    seen[i] = true;
+    while (stack.length) {
+      const k = stack.pop(), c = k % COLS;
+      for (const j of [c > 0 ? k - 1 : -1, c < COLS - 1 ? k + 1 : -1, k - COLS, k + COLS]) {
+        if (j >= 0 && j < seen.length && !seen[j]) {
+          seen[j] = true;
+          stack.push(j);
+        }
+      }
+    }
+  }
+  return gaps;
+}
+
+// Why the other n panes can't go around box, in a few plain words.
+export function whyNot(box, n) {
+  const free = freeCells(box);
+  const panes = n > 1 ? "panes" : "pane";
+  if (!free.includes(true)) return `Leave room for the other ${panes}`;
+  const gaps = countGaps(free);
+  if (gaps > n) return `Leaves ${gaps} gaps for ${n} ${panes}`;
+  return `The other ${panes} can't fill the space left`;
+}
+
 function permutations(list) {
   if (list.length <= 1) return [list];
   return list.flatMap((item, i) => permutations([...list.slice(0, i), ...list.slice(i + 1)]).map(rest => [item, ...rest]));
@@ -109,10 +153,7 @@ function permutations(list) {
 // width and height of one cell on screen, so thin slivers can be avoided.
 // Returns [{ id, c0, r0, c1, r1 }] for the others, or null.
 export function fitOthers(box, others, cell = { w: 16 / COLS, h: 9 / ROWS }) {
-  const free = [];
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) free.push(!(c >= box.c0 && c < box.c1 && r >= box.r0 && r < box.r1));
-  }
+  const free = freeCells(box);
   if (!free.includes(true)) return null;
   const tester = { split: () => ({}), leaf: () => ({}) };
   let best = null;
@@ -168,8 +209,8 @@ export class Arrange {
   #win;
   #doc;
   #host;
-  #el = null; // { root, map, cells, hint }
-  #state = null; // { panes, sel, mode, cursor, anchor, before, changed, drag }
+  #el = null; // { root, map, cells, box, hint, make, paneFor }
+  #state = null; // { panes, sel, mode, cursor, anchor, before, changed, drag, plan }
 
   // host: { theme(), onDone(undo) }. onDone runs when the card closes after
   // a change, with a function that puts back the layout from before.
@@ -281,6 +322,7 @@ export class Arrange {
     } else if (key === "Enter") {
       if (!state.anchor) state.anchor = { ...state.cursor };
       if (this.#placeSel(this.#box())) this.#setMode("panes");
+      else this.#render();
     } else if (key === "Escape") {
       if (state.anchor) {
         state.anchor = null;
@@ -316,16 +358,27 @@ export class Arrange {
     this.#read(tab);
   }
 
+  // Where the panes go if the picked one moves to box: { box, me, placed }
+  // or { box, reason }. Kept until the box or the panes change, so the
+  // preview and Enter use the same answer.
+  #plan(box) {
+    const state = this.#state;
+    const key = `${state.sel}:${box.c0},${box.r0},${box.c1},${box.r1}`;
+    if (state.plan?.key === key) return state.plan;
+    const me = state.panes[state.sel];
+    const others = state.panes.filter(p => p !== me).map(p => ({ id: p.tab, x: (p.left + p.right) / 2, y: (p.top + p.bottom) / 2 }));
+    const rect = this.#mapRect();
+    const cell = { w: rect.width / COLS || 16 / COLS, h: rect.height / ROWS || 9 / ROWS };
+    const placed = me ? fitOthers(box, others, cell) : null;
+    state.plan = placed ? { key, box, me, placed } : { key, box, reason: whyNot(box, others.length) };
+    return state.plan;
+  }
+
   // Puts the picked pane in box and the others around it. Returns false
   // (and flashes) when the others can't fit.
   #placeSel(box) {
     const state = this.#state;
-    const me = state.panes[state.sel];
-    if (!me) return false;
-    const others = state.panes.filter(p => p !== me).map(p => ({ id: p.tab, x: (p.left + p.right) / 2, y: (p.top + p.bottom) / 2 }));
-    const rect = this.#mapRect();
-    const cell = { w: rect.width / COLS || 16 / COLS, h: rect.height / ROWS || 9 / ROWS };
-    const placed = fitOthers(box, others, cell);
+    const { me, placed } = this.#plan(box);
     const make = this.#makers();
     const tree = placed && make && treeOf([{ id: me.tab, ...box }, ...placed], make);
     if (!tree) {
@@ -381,6 +434,7 @@ export class Arrange {
       const pos = splitter.getSplitNodeFromTab(t)?.positionToRoot;
       return pos && { tab: t, left: pos.left, top: pos.top, right: 100 - pos.right, bottom: 100 - pos.bottom };
     }).filter(Boolean);
+    state.plan = null;
     let sel = state.panes.findIndex(p => p.tab === tab);
     if (sel < 0 && near) {
       const d = p => Math.hypot(p.left - near.left, p.top - near.top);
@@ -458,11 +512,12 @@ export class Arrange {
     const map = make("div", "za-map");
     const cells = make("div", "za-cells");
     for (let i = 0; i < COLS * ROWS; i++) cells.append(make("div", "za-cell"));
-    map.append(cells);
+    const box = make("div", "za-box");
+    map.append(cells, box);
     const hint = make("div", "za-hint");
     root.append(title, map, hint);
     this.#doc.documentElement.append(root);
-    this.#el = { root, map, cells, hint, make };
+    this.#el = { root, map, cells, box, hint, make, paneFor: new Map() };
 
     map.addEventListener("mousedown", this.#onMouseDown);
     root.addEventListener("focusout", event => {
@@ -470,21 +525,44 @@ export class Arrange {
     });
   }
 
+  // Cells mode with a box drawn shows the result before Enter: the picked
+  // pane in the box and the others where they would go. A box that can't
+  // work shows in red, with the reason in the hint line.
   #render() {
     const state = this.#state;
     if (!state) return;
-    const { root, map, cells, hint, make } = this.#el;
+    const { root, map, cells, box: boxEl, hint, make, paneFor } = this.#el;
+    const box = state.mode === "cells" ? this.#box() : null;
+    const plan = box && state.anchor ? this.#plan(box) : null;
+    const ok = !!plan?.placed;
     root.toggleAttribute("cells", state.mode === "cells");
-    hint.textContent = HINTS[state.mode];
-    map.querySelectorAll(".za-pane").forEach(n => n.remove());
-    state.panes.forEach((p, i) => {
-      const pane = make("div", "za-pane");
-      pane.dataset.i = i;
-      pane.toggleAttribute("sel", i === state.sel);
+    root.toggleAttribute("preview", ok);
+    root.toggleAttribute("bad", !!plan && !ok);
+    hint.textContent = plan && !ok ? plan.reason : HINTS[plan ? "drawing" : state.mode];
+
+    const shown = ok
+      ? [{ tab: plan.me.tab, sel: true, ...percent(box) }, ...plan.placed.map(p => ({ tab: p.id, sel: false, ...percent(p) }))]
+      : state.panes.map((p, i) => ({ ...p, sel: i === state.sel }));
+    // One element per tab, kept between renders so moves animate.
+    for (const [tab, node] of paneFor) {
+      if (!shown.some(p => p.tab === tab)) {
+        node.remove();
+        paneFor.delete(tab);
+      }
+    }
+    for (const p of shown) {
+      let pane = paneFor.get(p.tab);
+      if (!pane) {
+        pane = make("div", "za-pane");
+        paneFor.set(p.tab, pane);
+        map.insertBefore(pane, cells);
+      }
+      pane.toggleAttribute("sel", p.sel);
       pane.style.left = `${p.left}%`;
       pane.style.top = `${p.top}%`;
       pane.style.width = `${p.right - p.left}%`;
       pane.style.height = `${p.bottom - p.top}%`;
+      pane.replaceChildren();
       const icon = p.tab.getAttribute("image");
       if (icon) {
         const img = make("img", "za-icon");
@@ -494,13 +572,17 @@ export class Arrange {
       const label = make("span", "za-label");
       label.textContent = p.tab.label;
       pane.append(label);
-      map.insertBefore(pane, cells);
-    });
-    const box = state.mode === "cells" ? this.#box() : null;
+    }
+
+    boxEl.hidden = !plan || ok;
+    if (plan && !ok) {
+      const b = percent(box);
+      Object.assign(boxEl.style, { left: `${b.left}%`, top: `${b.top}%`, width: `${b.right - b.left}%`, height: `${b.bottom - b.top}%` });
+    }
     [...cells.children].forEach((cell, i) => {
       const c = i % COLS, r = Math.floor(i / COLS);
       cell.toggleAttribute("cursor", !!box && c === state.cursor.c && r === state.cursor.r);
-      cell.toggleAttribute("in", !!box && !!state.anchor && c >= box.c0 && c < box.c1 && r >= box.r0 && r < box.r1);
+      cell.toggleAttribute("in", !!plan && c >= box.c0 && c < box.c1 && r >= box.r0 && r < box.r1);
     });
   }
 
@@ -566,6 +648,11 @@ export class Arrange {
     win.addEventListener("mousemove", move, true);
     win.addEventListener("mouseup", up, true);
   };
+}
+
+// A box in cells -> edges in percent of the map.
+function percent(b) {
+  return { left: (b.c0 / COLS) * 100, top: (b.r0 / ROWS) * 100, right: (b.c1 / COLS) * 100, bottom: (b.r1 / ROWS) * 100 };
 }
 
 // The tree as plain data: { dir, size, kids } or { tab, size }.

@@ -3,14 +3,16 @@ A: the card opens over the split, focused, with the current pane picked.
 B: → picks the other pane; ⇧← swaps it to the left; 5 gives it the left
    two thirds; r rotates the tabs.
 C: Tab shows the cells. Space, arrows and Enter place the pane in a box.
-   Esc first drops the box, then goes back to panes. A box the other pane
-   can't fill shakes and changes nothing.
+   While the box is drawn, the card shows where the other pane would go
+   and the split stays as it is. Esc first drops the box, then goes back
+   to panes. A box that leaves two gaps turns red and says why. A box the
+   other pane can't fill shakes and changes nothing.
 D: with 3 panes, 1 puts the picked pane on the left half and stacks the
    other two on the right.
 E: dragging a pane onto another swaps them.
 F: Enter closes the card and selects the picked pane. Undo (⌘. U) puts
    back the layout from before the card opened. Focus leaving closes it.
-Screenshots: tools/shots/arrange-panes.png, arrange-cells.png.
+Screenshots: tools/shots/arrange-panes.png, arrange-cells.png, arrange-gaps.png.
 Test profile only, runs in the background. Tabs are data: pages (no
 network). Closes only its own tabs."""
 import os, sys
@@ -31,7 +33,8 @@ def card():
     return ex(CARD + """if (!r || r.hidden) return null;
       return { focused: document.activeElement === r, cells: r.hasAttribute('cells'), nope: r.hasAttribute('nope'),
         sel: r.querySelector('.za-pane[sel]')?.textContent ?? null, panes: r.querySelectorAll('.za-pane').length,
-        box: r.querySelectorAll('.za-cell[in]').length, cursor: [...r.querySelectorAll('.za-cell')].findIndex(c => c.hasAttribute('cursor')) }""")
+        box: r.querySelectorAll('.za-cell[in]').length, preview: r.hasAttribute('preview'), bad: r.hasAttribute('bad'),
+        hint: r.querySelector('.za-hint').textContent, other: r.querySelector('.za-pane:not([sel])')?.style.left ?? null, cursor: [...r.querySelectorAll('.za-cell')].findIndex(c => c.hasAttribute('cursor')) }""")
 LAYOUT = """const s = gZenViewSplitter; const v = s.splitViewActive ? s._data[s.currentView] : null;
 if (!v) return null;
 const show = n => n.children?.length ? (n.direction === 'row' ? 'row' : 'col') + '(' + n.children.map(c => show(c) + ':' + Math.round(c.sizeInParent)).join(' ') + ')' : n.tab.label.slice(-1);
@@ -74,11 +77,14 @@ try:
     keys(" "); keys(RIGHT); keys(RIGHT); keys(DOWN_); keys(DOWN_); keys(DOWN_)
     c = card(); shot("arrange-cells")
     check("C Space and arrows draw a box", c["box"] == 12, c)
+    check("C the card shows the other pane on the right, the split is unchanged", c["preview"] and c["other"] == "50%" and layout()["tree"] in ("row(A:67 B:33)", "row(B:67 A:33)"), (c, layout()))
     keys(ENTER, wait=0.5)
     c = card()
     check("C Enter places the pane and goes back to panes", not c["cells"] and layout()["tree"] in ("row(A:50 B:50)", "row(B:50 A:50)") and layout()["order"][0] == c["sel"][-1], (c, layout()))
     before = layout()
-    keys(TAB); keys(" "); keys(RIGHT)
+    keys(TAB); keys(RIGHT); keys(RIGHT); keys(" "); keys(DOWN_); keys(DOWN_); keys(DOWN_)
+    c = card(); shot("arrange-gaps")
+    check("C a box in the middle turns red and says why", c["bad"] and not c["preview"] and c["hint"] == "Leaves 2 gaps for 1 pane" and layout() == before, (c, layout()))
     keys(ESC)
     c = card()
     check("C Esc drops the box first", c["cells"] and c["box"] == 0, c)
@@ -86,7 +92,7 @@ try:
     check("C a second Esc goes back to panes", card() and not card()["cells"], card())
     keys(TAB); keys(ENTER, wait=0.3)
     c = card()
-    check("C a box the other pane can't fill shakes and changes nothing", c["cells"] and c["nope"] and layout() == before, (c, layout()))
+    check("C a box the other pane can't fill shakes and changes nothing", c["cells"] and c["nope"] and c["hint"] == "The other pane can't fill the space left" and layout() == before, (c, layout()))
     keys(ESC); keys(ESC); keys(ESC)
     check("C Esc drops the box, leaves cells, then closes the card", card() is None, card())
 
