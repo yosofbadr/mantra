@@ -74,6 +74,7 @@ export class BrowseMode {
   #touched = new Set();
   #numbered = new Set();
   #hud = null;
+  #hudTimer = 0;
   #help = false;
   #frame = 0;
   #observer = null;
@@ -337,6 +338,10 @@ export class BrowseMode {
       this.#hud = this.#doc.createElementNS(HTML, "div");
       this.#hud.id = "zl-browse";
       this.#doc.documentElement.appendChild(this.#hud);
+      // Follow the sidebar when it finishes sliding in or out.
+      this.#doc.getElementById("navigator-toolbox")?.addEventListener("transitionend", () => {
+        if (!this.#hud.hidden) this.#placeHud();
+      });
     }
     const hud = this.#hud;
     hud.className = `zl-${this.#host.theme()}`;
@@ -358,15 +363,29 @@ export class BrowseMode {
     head.textContent = parts.join(" · ");
     const keys = this.#doc.createElementNS(HTML, "div");
     keys.className = "zl-browse-keys";
-    keys.textContent = hints.join(" · ");
+    // One piece per hint, so a line never breaks inside one.
+    for (const hint of hints) {
+      const piece = this.#doc.createElementNS(HTML, "span");
+      piece.textContent = hint;
+      keys.append(piece);
+    }
     hud.append(head, keys);
-    // Under the sidebar's tab list, on the page side of the sidebar.
-    const sidebar = this.#doc.getElementById("navigator-toolbox");
-    const rect = sidebar?.getBoundingClientRect();
-    const width = Math.max(220, Math.min(320, rect?.width || 260));
-    hud.style.width = `${width}px`;
-    hud.style.left = `${rect && rect.width ? Math.max(8, rect.left + 8) : 8}px`;
+    this.#placeHud();
     hud.hidden = false;
+    // The sidebar may still be sliding in when browse mode starts.
+    clearTimeout(this.#hudTimer);
+    this.#hudTimer = this.#doc.defaultView.setTimeout(() => this.#placeHud(), 350);
+  }
+
+  // At the bottom of the sidebar, lined up with the tab rows.
+  #placeHud() {
+    const hud = this.#hud;
+    if (!hud) return;
+    const list = this.#doc.getElementById("tabbrowser-tabs") ?? this.#doc.getElementById("navigator-toolbox");
+    const rect = list?.getBoundingClientRect();
+    const fits = rect && rect.width >= 160;
+    hud.style.width = `${fits ? Math.min(320, rect.width) : 220}px`;
+    hud.style.left = `${fits ? Math.max(0, rect.left) : 8}px`;
   }
 
   // Section: keys

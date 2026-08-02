@@ -106,6 +106,13 @@ try:
     # A. In, moving, numbers, out.
     enter()
     check("A browse mode starts", active() and "Browse" in hud(), (active(), hud()))
+    FIT = """const h = document.getElementById('zl-browse').getBoundingClientRect(), t = document.getElementById('tabbrowser-tabs').getBoundingClientRect();
+      const lines = [...document.querySelectorAll('#zl-browse .zl-browse-keys > span')].map(s => s.getClientRects().length);
+      return { at: [h.left, h.right, t.left, t.right].map(Math.round), inside: Math.abs(h.left - t.left) < 1 && Math.abs(h.right - t.right) < 1, whole: lines.length > 0 && lines.every(n => n === 1) }"""
+    # The sidebar may still be sliding in; the card follows it.
+    wait_for(lambda: ex(FIT)["inside"], 2)
+    fit = ex(FIT)
+    check("A the key card lines up with the tab rows, no hint breaks across lines", fit["inside"] and fit["whole"], fit)
     check("A highlight starts on this tab", hl() == "G1 C", hl())
     pos = rel("G1 C")
     check("A this row shows its position", pos and pos.isdigit() and int(pos) >= 3, pos)

@@ -9,6 +9,8 @@
 #zl-pal input {
   appearance: none; border: 0; background: none; outline: none; box-shadow: none;
   font: inherit; color: inherit; padding: 0; margin: 0; min-width: 0;
+  /* Room for the caret at the start, without moving the text. */
+  padding-inline-start: 2px; margin-inline-start: -2px;
 }
 #zl-pal .zp-row, #zl-pal .zp-act, #zl-pal .zp-foot { cursor: default; user-select: none; -moz-user-select: none; }
 #zl-pal .zp-listbox, #zl-pal .zp-prevbox { display: flex; flex-direction: column; min-height: 0; min-width: 0; }

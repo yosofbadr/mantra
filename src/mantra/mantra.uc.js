@@ -644,17 +644,19 @@
       border-radius: 14px; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .5), 0 24px 60px rgba(0, 0, 0, .5);
     }
     #zl-menu.zl-clean { padding: 14px 16px 12px; }
-    #zl-menu.zl-clean .zl-head { gap: 6px; font-weight: 600; margin-bottom: 10px; padding-bottom: 10px;
+    #zl-menu.zl-clean .zl-head { gap: 6px; font-weight: 600; margin-bottom: 10px; padding: 0 6px 10px;
       border-bottom: 1px solid light-dark(rgba(0, 0, 0, .09), rgba(255, 255, 255, .08)); }
     #zl-menu.zl-clean .zl-hint { font-weight: 400; font-size: 12.5px; color: light-dark(#5c5c66, #a3a3ae); }
     #zl-menu.zl-clean .zl-grid { gap: 2px 20px; }
     #zl-menu.zl-clean .zl-entry { gap: 10px; height: 32px; padding: 0 6px; border-radius: 8px; }
     #zl-menu.zl-clean .zl-entry:hover { background: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .07)); }
     #zl-menu.zl-clean kbd { font: 600 12.5px/1 -apple-system, system-ui, sans-serif; display: inline-flex;
-      align-items: center; justify-content: center; min-width: 24px; height: 23px; padding: 0 6px;
+      align-items: center; justify-content: center; min-width: 27px; height: 23px; padding: 0 6px;
       box-sizing: border-box; border-radius: 6px; background: light-dark(rgba(0, 0, 0, .05), rgba(255, 255, 255, .08));
       border: 1px solid light-dark(rgba(0, 0, 0, .13), rgba(255, 255, 255, .13)); border-bottom-width: 2px;
       color: light-dark(#33333a, #e4e4ea); flex: none; }
+    /* ␣ draws at the baseline; lift it to the middle of the key. */
+    #zl-menu.zl-clean kbd.zl-space { padding-bottom: 10px; }
     #zl-menu.zl-clean .zl-group .zl-label { font-weight: 600;
       color: light-dark(color-mix(in oklab, var(--zen-primary-color, #2f5bd3) 75%, #000), color-mix(in oklab, var(--zen-primary-color, #8aadf4) 40%, #fff)); }
     #zl-menu.zl-clean .zl-arrow { display: none; }
@@ -696,7 +698,8 @@
       background: light-dark(#f5f5f7, #1a1b26); color: light-dark(#343b58, #a9b1d6);
       border: 1px solid light-dark(#c8cbd9, #4b5068); border-radius: 8px; }
     #zl-browse .zl-browse-head { font-weight: 600; }
-    #zl-browse .zl-browse-keys { margin-top: 3px; opacity: .7; }
+    #zl-browse .zl-browse-keys { margin-top: 3px; opacity: .7; display: flex; flex-wrap: wrap; gap: 0 10px; }
+    #zl-browse .zl-browse-keys > span { white-space: nowrap; }
     :root[mantra-browse] tab[mantra-hl] > .tab-stack > .tab-background,
     :root[mantra-browse] zen-folder[mantra-hl] > .tab-group-label-container {
       outline: 2px solid var(--zen-primary-color, AccentColor) !important; outline-offset: -2px; }
@@ -772,7 +775,7 @@
     const keys = el("span", "zl-keys");
     const parts = [leaderLabel(chord.source), ...chord.path.map(k => KEY_NAMES[k] ?? k)];
     if (terminal) keys.textContent = parts.join(" ");
-    else for (const part of parts) keys.appendChild(el("kbd", "", part));
+    else for (const part of parts) keys.appendChild(keyCap(part));
     head.append(keys, el("span", "zl-title", node.label), el("span", "zl-hint", "⌫ back · esc close"));
 
     const grid = el("div", "zl-grid");
@@ -784,11 +787,15 @@
       let label = group ? child.label : child.command.label;
       if (terminal) label = group ? `+${label.toLowerCase()}` : label.toLowerCase();
       else if (group) label += " ›";
-      entry.append(el("kbd", "", KEY_NAMES[key] ?? key), el("span", "zl-arrow", "→"), el("span", "zl-label", label));
+      entry.append(keyCap(KEY_NAMES[key] ?? key), el("span", "zl-arrow", "→"), el("span", "zl-label", label));
       grid.appendChild(entry);
     }
     menu.append(head, grid, el("div", "zl-foot", "<bs> up · <esc> close"));
     menu.hidden = false;
+  }
+
+  function keyCap(text) {
+    return el("kbd", text === "␣" ? "zl-space" : "", text);
   }
 
   function hideMenu() {
