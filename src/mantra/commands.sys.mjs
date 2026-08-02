@@ -6,6 +6,7 @@
 import * as Ops from "./ops.sys.mjs";
 import * as Sources from "./palette/sources.sys.mjs";
 import * as Browse from "./browse.sys.mjs";
+import * as Undo from "./undo.sys.mjs";
 
 // Chord prefix -> group name shown in the chord menu.
 export const GROUPS = Object.freeze({
@@ -26,6 +27,7 @@ export const DEFAULT_KEYS = Object.freeze({
   ":": "find.commands",
   ".": "repeat",
   e: "ui.sidebar",
+  U: "mantra.undo",
 
   "b d": "tab.close",
   "b o": "tab.closeOthers",
@@ -173,22 +175,39 @@ export function buildCommands(win, helpers) {
   const foldersOn = () => !!win.gZenFolders && workspacesOn();
   const hasFolders = () => foldersOn() && Ops.folders(win).length > 0;
 
-  const reopenHint = () => {
-    const keys = helpers.keysFor("tab.reopen");
-    return keys ? ` ${keys} reopens them.` : "";
+  const undoHint = () => {
+    const keys = helpers.keysFor("mantra.undo");
+    return keys ? ` ${keys} undoes.` : "";
   };
-  const closed = n => toast(n > 1 ? `Closed ${plural(n, "tab")}.${reopenHint()}` : n ? "Closed 1 tab" : "No tabs to close");
+  const closed = n => toast(n ? `Closed ${plural(n, "tab")}.${undoHint()}` : "No tabs to close");
+
+  // Closes tabs so that "Undo" can reopen them.
+  const closeTabs = tabs => {
+    const undo = Undo.beforeClose(win, tabs);
+    const n = Ops.closeTabs(win, tabs);
+    if (n) Undo.record(win, `Close ${plural(n, "tab")}`, undo);
+    return n;
+  };
+  // Runs change(), then records how to put the tabs back. label(result)
+  // names the change, or returns "" when nothing changed.
+  const undoable = (tabs, label, change) => {
+    const undo = Undo.beforeChange(win, tabs);
+    const result = change();
+    const text = label(result);
+    if (text) Undo.record(win, text, () => undo(result?.folders));
+    return result;
+  };
 
   // Closes a set of tabs, asking first (with the list) when it is more than one.
   const closeSome = (crumb, getTabs) => () => {
     const tabs = getTabs();
-    if (tabs.length <= 1) return closed(Ops.closeTabs(win, tabs));
+    if (tabs.length <= 1) return closed(closeTabs(tabs));
     ui.confirm({
       crumb,
       label: t => `Close ${plural(t.length, "tab")}`,
-      detail: "Reopen closed tab brings them all back",
+      detail: `Undo brings them all back${helpers.keysFor("mantra.undo") ? ` (${helpers.keysFor("mantra.undo")})` : ""}`,
       tabs,
-      run: t => closed(Ops.closeTabs(win, t)),
+      run: t => closed(closeTabs(t)),
     });
   };
 
@@ -230,8 +249,8 @@ export function buildCommands(win, helpers) {
     ui.pick({ crumb, placeholder: "Pick a folder…", empty: "No folders in this workspace.", items: () => folderRows({ run, flow, skip: skip?.() }) });
 
   const moveToWorkspace = (tabs, ws) => {
-    Ops.moveTabsToWorkspace(win, tabs, ws.uuid);
-    toast(`Moved to ${ws.name}`);
+    undoable(tabs, () => `Move to ${ws.name}`, () => Ops.moveTabsToWorkspace(win, tabs, ws.uuid));
+    toast(`Moved to ${ws.name}.${undoHint()}`);
   };
 
   const list = [
@@ -263,13 +282,23 @@ export function buildCommands(win, helpers) {
     D("find.inPage", "Find in page", "Find", "cmd_find"),
     C("zen.commands", "Zen commands", "Find", () => helpers.openZenCommands()),
     C("repeat", "Repeat last command", "Other", () => helpers.repeat()),
+    // The label names the change it undoes.
+    Object.defineProperty(C("mantra.undo", "", "Tabs", async () => {
+      const label = await Undo.undoLast(win);
+      toast(label ? `Undone: ${label}` : "Nothing to undo");
+    }), "label", { get: () => (Undo.last(win) ? `Undo: ${Undo.last(win).label}` : "Undo last tab change"), enumerable: true }),
 
     // Tabs
-    C("tab.close", "Close tab", "Tabs", () => gBrowser.removeTab(tab(), { animate: true })),
+    C("tab.close", "Close tab", "Tabs", () => closeTabs([tab()])),
     C("tab.closeOthers", "Close other tabs", "Tabs", closeSome("Close other tabs", () => Ops.otherTabs(win)), { flow: true }),
     C("tab.closeLeft", "Close tabs above", "Tabs", closeSome("Close tabs above", () => Ops.tabsBeside(win, "above")), { flow: true }),
     C("tab.closeRight", "Close tabs below", "Tabs", closeSome("Close tabs below", () => Ops.tabsBeside(win, "below")), { flow: true }),
-    D("tab.closeUnpinned", "Close all unpinned tabs", "Tabs", "cmd_zenCloseUnpinnedTabs"),
+    C("tab.closeUnpinned", "Close all unpinned tabs", "Tabs", () => {
+      const tabs = Ops.looseTabs(win);
+      const undo = Undo.beforeClose(win, tabs);
+      doCommand(win, "cmd_zenCloseUnpinnedTabs");
+      if (tabs.length) Undo.record(win, `Close ${plural(tabs.length, "unpinned tab")}`, undo);
+    }, { zen: "cmd_zenCloseUnpinnedTabs" }),
     C("tab.dedup", "Close duplicate tabs", "Tabs", () => {
       const dups = Ops.duplicateTabs(win);
       if (!dups.length) return toast("No page is open twice");
@@ -278,11 +307,11 @@ export function buildCommands(win, helpers) {
         label: t => `Close ${plural(t.length, "duplicate tab")}`,
         detail: "Keeps the current, pinned or most recently used copy",
         tabs: dups.map(d => d.tab),
-        run: t => closed(Ops.closeTabs(win, t)),
+        run: t => closed(closeTabs(t)),
       });
     }, { flow: true }),
     C("tab.reopen", "Reopen closed tab", "Tabs", () => {
-      if (!doCommand(win, "History:UndoCloseTab")) win.undoCloseTab();
+      if (!doCommand(win, "History:UndoCloseTab")) win.SessionStore.undoCloseTab(win, 0);
     }),
     D("tab.new", "New tab", "Tabs", "cmd_newNavigatorTab"),
     C("tab.duplicate", "Duplicate tab", "Tabs", () => {
@@ -368,15 +397,15 @@ export function buildCommands(win, helpers) {
           title: sort.label,
           glyph: "↕",
           run: () => {
-            const n = Ops.sortTabs(win, key);
-            toast(n ? `Sorted ${plural(n, "tab")}` : "Nothing to sort");
+            const n = undoable(Ops.looseTabs(win), n => (n ? "Sort tabs" : ""), () => Ops.sortTabs(win, key));
+            toast(n ? `Sorted ${plural(n, "tab")}.${undoHint()}` : "Nothing to sort");
           },
         })),
       });
     }, { flow: true }),
     C("tab.groupBySite", "Put tabs from the same site into folders", "Tabs", () => {
-      const n = Ops.groupBySite(win);
-      toast(n ? `Made ${plural(n, "folder")}` : "No site has two unpinned tabs");
+      const { folders } = undoable(Ops.looseTabs(win), r => (r.folders.length ? "Put tabs into folders by site" : ""), () => Ops.groupBySite(win));
+      toast(folders.length ? `Made ${plural(folders.length, "folder")}.${undoHint()}` : "No site has two unpinned tabs");
     }, { when: foldersOn }),
 
     // Workspaces
@@ -442,16 +471,22 @@ export function buildCommands(win, helpers) {
     D("ws.manage", "Manage workspaces", "Workspaces", "cmd_zenManageWorkspaces", { when: workspacesOn }),
 
     // Folders
-    C("folder.new", "New folder with this tab", "Folders", () => Ops.newFolder(win, [listTab()]),
+    C("folder.new", "New folder with this tab", "Folders", () => {
+      const t = listTab();
+      undoable([t], r => (r.folders[0] ? "New folder" : ""), () => ({ folders: [Ops.newFolder(win, [t])].filter(Boolean) }));
+    },
       { when: () => foldersOn() && !listTab().hasAttribute("zen-essential") }),
     C("folder.add", "Add tab to folder…", "Folders", folderStep("Add to folder", f => {
-      Ops.addToFolder(win, [listTab()], f);
-      toast(`Added to ${f.label}`);
+      const t = listTab();
+      undoable([t], () => `Add to ${f.label}`, () => Ops.addToFolder(win, [t], f));
+      toast(`Added to ${f.label}.${undoHint()}`);
     }, { skip: () => listTab().group }), { flow: true, when: () => hasFolders() && !listTab().hasAttribute("zen-essential") }),
     C("folder.remove", "Take tab out of its folder", "Folders", () => {
       const t = listTab();
-      if (gBrowser.ungroupTab) gBrowser.ungroupTab(t);
-      else t.group.removeTab(t);
+      undoable([t], () => "Take tab out of folder", () => {
+        if (gBrowser.ungroupTab) gBrowser.ungroupTab(t);
+        else t.group.removeTab(t);
+      });
     }, { when: () => !!listTab().group?.isZenFolder }),
     C("folder.rename", "Rename folder…", "Folders", folderStep("Rename folder", f => ui.ask({
       crumb: `Rename "${f.label}"`,

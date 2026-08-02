@@ -717,7 +717,7 @@
   // Focus moved somewhere else (Cmd+L, a click in the sidebar): close the
   // palette and leave focus where it went.
   function onFocusIn(event) {
-    if (palette?.isOpen && !palette.contains(event.originalTarget)) palette.close({ restore: false });
+    if (palette?.isOpen && !palette.busy && !palette.contains(event.originalTarget)) palette.close({ restore: false });
   }
 
   // Section: start

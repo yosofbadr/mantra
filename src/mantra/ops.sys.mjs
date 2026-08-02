@@ -164,7 +164,8 @@ export function sortTabs(win, by) {
   return sorted.length;
 }
 
-// One folder per site that has two or more unpinned tabs.
+// One folder per site that has two or more unpinned tabs. Returns
+// { folders } with the folders it made.
 export function groupBySite(win) {
   const bySite = new Map();
   for (const tab of looseTabs(win)) {
@@ -173,13 +174,13 @@ export function groupBySite(win) {
     if (!bySite.has(site)) bySite.set(site, []);
     bySite.get(site).push(tab);
   }
-  let made = 0;
+  const folders = [];
   for (const [site, tabs] of bySite) {
     if (tabs.length < 2) continue;
-    win.gZenFolders.createFolder(tabs, { label: site, renameFolder: false });
-    made++;
+    const folder = win.gZenFolders.createFolder(tabs, { label: site, renameFolder: false });
+    if (folder) folders.push(folder);
   }
-  return made;
+  return { folders };
 }
 
 // where: "top", "bottom". Within the tab's own section (pinned or not).

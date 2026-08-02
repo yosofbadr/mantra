@@ -13,6 +13,7 @@ import * as Sources from "./sources.sys.mjs";
 import * as Filters from "./filters.sys.mjs";
 import * as Ops from "../ops.sys.mjs";
 import * as Browse from "../browse.sys.mjs";
+import * as Undo from "../undo.sys.mjs";
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -64,6 +65,8 @@ class Palette {
   #thumbToken = 0;
   #highlighted = null;
   #restoreFocus = null;
+  #openedAt = 0; // Cmd+Z only undoes changes made after this
+  #busy = false; // undoing: reopened tabs take focus, keep the palette open
   #tabIds = new WeakMap();
   #nextTabId = 1;
 
@@ -91,6 +94,7 @@ class Palette {
     if (!this.isOpen) {
       const focused = this.#doc.commandDispatcher.focusedElement;
       this.#restoreFocus = !focused || focused.localName === "browser" ? null : focused;
+      this.#openedAt = Date.now();
     }
     this.#views = [first ? { query: "", cursor: 0, key: null, ...first } : { root: true, scope, query: "", cursor: 0, key: null, marked: new Map() }];
     this.#actions = null;
@@ -150,6 +154,12 @@ class Palette {
       else this.#back();
       return true;
     }
+    // Cmd+Z undoes a change made while the palette is open. Older changes
+    // are left to the undo command, so Cmd+Z still undoes typing otherwise.
+    if (meta && !event.shiftKey && key.toLowerCase() === "z" && Undo.last(this.#win)?.at >= this.#openedAt) {
+      if (!event.repeat) this.#undo();
+      return true;
+    }
     if (key === "Enter") {
       if (this.#actions) this.#runAction(this.#actionList()[this.#actions.cursor]);
       else if (this.#markedTabs().length && !meta) this.#openActions();
@@ -202,6 +212,30 @@ class Palette {
       }
     }
     return false;
+  }
+
+  // True while an undo runs. mantra.uc.js then ignores focus moving out.
+  get busy() {
+    return this.#busy;
+  }
+
+  async #undo() {
+    if (this.#actions) this.#closeActions();
+    this.#busy = true;
+    try {
+      const label = await Undo.undoLast(this.#win);
+      if (label) this.#host.toast(`Undone: ${label}`);
+    } catch (error) {
+      console.error("[mantra] undo failed", error);
+      this.#host.toast("Couldn't undo");
+    }
+    // Reopened tabs load and take focus a moment later.
+    setTimeout(() => {
+      this.#busy = false;
+      if (!this.isOpen) return;
+      this.refresh();
+      this.#el.input.focus();
+    }, 300);
   }
 
   // Section: views
@@ -385,7 +419,11 @@ class Palette {
       A("Copy URL", () => this.#copy(url)),
       A("Copy as Markdown link", () => this.#copy(`[${tab.label}](${url})`)),
       A("Duplicate tab", () => (win.gBrowser.selectedTab = win.gBrowser.duplicateTab(tab))),
-      A("Close tab", () => win.gBrowser.removeTab(tab, { animate: true }), { keep: true, danger: true }),
+      A("Close tab", () => {
+        const undo = Undo.beforeClose(win, [tab]);
+        win.gBrowser.removeTab(tab, { animate: true });
+        Undo.record(win, "Close tab", undo);
+      }, { keep: true, danger: true }),
     );
     return list;
   }
@@ -401,8 +439,8 @@ class Palette {
         .map(ws => this.#workspaceItem(ws, {
           acc: ws.active ? "current" : "",
           actions: () => [A("Move here", () => {
-            Sources.moveTab(win, tab, ws.id);
-            this.#host.toast(`Moved to ${ws.name}`);
+            this.#undoable([tab], `Move tab to ${ws.name}`, () => Sources.moveTab(win, tab, ws.id));
+            this.#host.toast(this.#laterHint(`Moved to ${ws.name}`));
           }, { hint: "↵" })],
         }))),
     };
@@ -425,8 +463,9 @@ class Palette {
       actions: () => [
         A("Switch to workspace", () => Sources.switchWorkspace(win, ws.id), { hint: "↵" }),
         A("Move current tab here", () => {
-          Sources.moveTab(win, win.gBrowser.selectedTab, ws.id);
-          this.#host.toast(`Moved to ${ws.name}`);
+          const tab = win.gBrowser.selectedTab;
+          this.#undoable([tab], `Move tab to ${ws.name}`, () => Sources.moveTab(win, tab, ws.id));
+          this.#host.toast(this.#laterHint(`Moved to ${ws.name}`));
         }, { hint: "⌘↵" }),
       ],
       ...extra,
@@ -940,6 +979,20 @@ class Palette {
     this.#renderFoot(this.#current());
   }
 
+  // Runs change(), then records how to put the tabs back.
+  #undoable(tabs, label, change) {
+    const undo = Undo.beforeChange(this.#win, tabs);
+    const result = change();
+    Undo.record(this.#win, label, () => undo(result?.folders));
+    return result;
+  }
+
+  // For toasts after the palette closes: names the undo chord.
+  #laterHint(text) {
+    const keys = this.#host.chordFor("mantra.undo");
+    return keys ? `${text}. ${keys.join(" ")} undoes.` : text;
+  }
+
   #bulkItem(tabs) {
     const n = tabs.length;
     const many = (word, count = n) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -954,10 +1007,12 @@ class Palette {
       title: `${many("marked tab")}`,
       actions: () => {
         const list = [];
-        const reopen = this.#host.chordFor("tab.reopen");
+        const change = (label, run) => this.#undoable(tabs, label, run);
         list.push(A(`Close ${many("tab")}`, () => {
+          const undo = Undo.beforeClose(win, tabs);
           const count = Ops.closeTabs(win, tabs);
-          done(`Closed ${many("tab", count)}.${count > 1 && reopen ? ` ${reopen.join(" ")} reopens them.` : ""}`);
+          if (count) Undo.record(win, `Close ${many("tab", count)}`, undo);
+          done(`Closed ${many("tab", count)}. ⌘Z undoes.`);
         }, { hint: "↵", keep: true, danger: true }));
         if (Sources.workspaces(win).length > 1) {
           list.push(A(`Move ${many("tab")} to workspace…`, () => this.#pushView(this.#stepView({
@@ -967,7 +1022,10 @@ class Palette {
             items: () => Sources.workspaces(win).map(ws => ({
               key: `ws:${ws.id}`, kind: "ws", title: ws.name, glyph: ws.icon && !ws.icon.includes(":") ? ws.icon : "◫",
               acc: ws.active ? "current" : "", ws,
-              run: async () => done(`Moved ${many("tab", await Ops.moveTabsToWorkspace(win, tabs, ws.id))} to ${ws.name}`),
+              run: async () => {
+                const count = await change(`Move ${many("tab")} to ${ws.name}`, () => Ops.moveTabsToWorkspace(win, tabs, ws.id));
+                done(this.#laterHint(`Moved ${many("tab", count)} to ${ws.name}`));
+              },
             })),
           })), { flow: true }));
         }
@@ -979,18 +1037,21 @@ class Palette {
             placeholder: "Pick a folder…",
             items: () => Ops.folders(win).map(folder => ({
               key: `folder:${Ops.folderPath(folder)}`, title: Ops.folderPath(folder), glyph: "▸",
-              run: () => done(`Added ${many("tab", Ops.addToFolder(win, tabs, folder))} to ${folder.label}`),
+              run: () => done(this.#laterHint(`Added ${many("tab", change(`Add ${many("tab")} to ${folder.label}`, () => Ops.addToFolder(win, tabs, folder)))} to ${folder.label}`)),
             })),
           })), { flow: true }));
         }
-        list.push(A(`New folder with ${many("tab")}`, () => done(Ops.newFolder(win, tabs) ? "" : "Couldn't make a folder")));
+        list.push(A(`New folder with ${many("tab")}`, () => {
+          const { folders } = change("New folder", () => ({ folders: [Ops.newFolder(win, tabs)].filter(Boolean) }));
+          done(folders.length ? "" : "Couldn't make a folder");
+        }));
         if (n >= 2) {
           list.push(A(n > 4 ? "Open the first 4 in split view" : `Open ${n} in split view`, () => done(Ops.splitTabs(win, tabs)), { hint: "⌘↵" }));
         }
         const allPinned = tabs.every(t => t.pinned);
-        list.push(A(`${allPinned ? "Unpin" : "Pin"} ${many("tab")}`, () => (Ops.togglePinTabs(win, tabs), done()), { keep: true }));
+        list.push(A(`${allPinned ? "Unpin" : "Pin"} ${many("tab")}`, () => (change(`${allPinned ? "Unpin" : "Pin"} ${many("tab")}`, () => Ops.togglePinTabs(win, tabs)), done()), { keep: true }));
         const allMuted = tabs.every(t => t.muted);
-        list.push(A(`${allMuted ? "Unmute" : "Mute"} ${many("tab")}`, () => (Ops.toggleMuteTabs(win, tabs), done()), { keep: true }));
+        list.push(A(`${allMuted ? "Unmute" : "Mute"} ${many("tab")}`, () => (change(`${allMuted ? "Unmute" : "Mute"} ${many("tab")}`, () => Ops.toggleMuteTabs(win, tabs)), done()), { keep: true }));
         list.push(A(`Unload ${many("tab")}`, async () => {
           await Ops.unloadTabs(win, tabs);
           done(`Unloaded ${many("tab")}`);
@@ -1040,6 +1101,8 @@ class Palette {
     return actions.list
       .map(action => ({ action, found: match(query, action.label) }))
       .filter(x => x.found)
+      // Best match first. Ties keep the panel's order (sort is stable).
+      .sort((a, b) => b.found.score - a.found.score)
       .map(x => ({ ...x.action, positions: x.found.positions }));
   }
 
