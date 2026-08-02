@@ -11,6 +11,7 @@ import { match } from "./fuzzy.sys.mjs";
 import * as Usage from "./usage.sys.mjs";
 import * as Sources from "./sources.sys.mjs";
 import * as Filters from "./filters.sys.mjs";
+import * as Query from "./query.sys.mjs";
 import * as Ops from "../ops.sys.mjs";
 import * as Browse from "../browse.sys.mjs";
 import * as Undo from "../undo.sys.mjs";
@@ -25,7 +26,7 @@ const SCOPES = {
   "*": { name: "Bookmarks", placeholder: "Search bookmarks…" },
   "<": { name: "Closed", placeholder: "Search recently closed tabs and windows…" },
 };
-const KIND_LABEL = { tab: "tab", cmd: "cmd", ws: "space", hist: "hist", book: "book", url: "url", web: "web", opt: "", do: "do", closed: "closed", page: "page", dl: "dl", ext: "ext" };
+const KIND_LABEL = { tab: "tab", cmd: "cmd", ws: "space", hist: "hist", book: "book", url: "url", web: "web", opt: "", do: "do", closed: "closed", page: "page", dl: "dl", ext: "ext", calc: "calc", split: "split", link: "link", glance: "glance" };
 const GLYPHS = {
   Tabs: "▭", Find: "⌕", Workspaces: "◫", "Split view": "◨", View: "◐", Copy: "⧉",
   "Search with": "⌕", Zen: "✦", Other: "›", Palette: "⌘", Folders: "▸", Glance: "◎", Page: "▤", Window: "▢",
@@ -67,6 +68,8 @@ class Palette {
   #restoreFocus = null;
   #openedAt = 0; // Cmd+Z only undoes changes made after this
   #busy = false; // undoing: reopened tabs take focus, keep the palette open
+  #quick = null; // { text, resolved }: what a Quick Split query names
+  #quickTimer = 0;
   #tabIds = new WeakMap();
   #nextTabId = 1;
 
@@ -107,6 +110,7 @@ class Palette {
     this.#el.input.focus();
     this.#el.input.select();
     Sources.defaultEngine();
+    Query.load().then(() => this.isOpen && this.#view()?.root && this.#view().query.trim() && this.#render());
   }
 
   // A step asked for by a command: pick from a list, type a value, or
@@ -575,6 +579,162 @@ class Palette {
     };
   }
 
+  // Section: query syntax rows (see query.sys.mjs)
+
+  #calcItem(value, expr) {
+    const result = Query.formatNumber(value);
+    return {
+      key: "calc",
+      usage: null,
+      kind: "calc",
+      title: `= ${result}`,
+      sub: expr,
+      glyph: "=",
+      acc: "calc",
+      pv: { title: result, meta: [["Sum", expr]] },
+      actions: () => [
+        A("Copy result", () => this.#copy(result), { hint: "↵" }),
+        A("Put result in the search", () => this.#setQuery(result), { hint: "⌘↵", keep: true }),
+      ],
+    };
+  }
+
+  // What each part of a Quick Split names. History lookups are async, so
+  // the row shows a first guess and updates when they finish.
+  #quickResolved(spec, text) {
+    if (this.#quick?.text === text) return this.#quick.resolved;
+    this.#quick = { text, resolved: null };
+    clearTimeout(this.#quickTimer);
+    this.#quickTimer = setTimeout(async () => {
+      const resolved = await Query.resolveAll(this.#win, spec);
+      if (this.#quick?.text !== text) return;
+      this.#quick.resolved = resolved;
+      if (this.isOpen) this.#render();
+    }, PLACES_DELAY_MS);
+    return null;
+  }
+
+  #splitItem(spec) {
+    const win = this.#win;
+    const text = this.#view().query.trim();
+    const resolved = this.#quickResolved(spec, text);
+    const names = spec.parts.map((part, i) => resolved ? resolved[i]?.title ?? part : Query.resolveNow(win, part)?.title ?? part);
+    const all = spec.withCurrent ? [win.gBrowser.selectedTab.label, ...names] : names;
+    const layout = Query.layoutFor(spec, all.length);
+    const how = { vsep: "side by side", hsep: "one above the other", grid: "in a grid" }[layout];
+    const run = async () => {
+      const list = resolved ?? (await Query.resolveAll(win, spec));
+      this.#toastError(Query.openSplit(win, spec, list, Ops.splitTabs));
+    };
+    const meta = all.map((name, i) => {
+      const found = spec.withCurrent ? (i ? resolved?.[i - 1] : { tab: win.gBrowser.selectedTab }) : resolved?.[i];
+      const what = found?.tab ? "open tab" : found?.url ? found.url : "…";
+      return [`${i + 1}`, `${name} (${what})`];
+    });
+    return {
+      key: `split:${text}`,
+      usage: null,
+      kind: "split",
+      title: `Split: ${all.join(layout === "hsep" ? " / " : " | ")}`,
+      sub: `${all.length} tabs ${how}`,
+      glyph: "◨",
+      acc: "split",
+      pv: { title: `Split view, ${how}`, meta },
+      actions: () => [A("Open in split view", run, { hint: "↵" })],
+    };
+  }
+
+  #glanceItem(term) {
+    const win = this.#win;
+    const now = Query.resolveNow(win, term, new Set(), { tabs: false });
+    const run = async () => {
+      const found = await Query.resolve(win, term, new Set(), { tabs: false });
+      if (found?.url) this.#toastError(Query.openGlance(win, found.url));
+      else this.#host.toast("Nothing to open");
+    };
+    return {
+      key: `glance:${term}`,
+      usage: null,
+      kind: "glance",
+      title: `Glance: ${now?.title ?? term}`,
+      sub: now?.url ?? "best history match, or a web search",
+      glyph: "◎",
+      acc: "glance",
+      pv: { title: "Open in Glance", url: now?.url, meta: [["Text", term]] },
+      actions: () => [A("Open in Glance", run, { hint: "↵" })],
+    };
+  }
+
+  #linkItem({ link, arg }) {
+    const win = this.#win;
+    const ready = !!arg || !link.needsArg;
+    const title = !ready
+      ? `${link.name}: type what to search for`
+      : link.kind === "engine"
+        ? `Search ${link.name} for "${arg}"`
+        : arg ? `${link.name}: ${arg}` : `Open ${link.name}`;
+    const open = where => () => {
+      const filled = Query.fill(link, arg);
+      if (filled) Sources.openUrl(win, filled.url, where, filled.postData);
+    };
+    return {
+      key: `link:${link.keyword}`,
+      usage: `link:${link.keyword}`,
+      kind: "link",
+      title,
+      sub: link.kind === "bookmark" ? `${link.keyword} · ${link.url}` : `${link.keyword} · ${link.name} search`,
+      glyph: "↗",
+      icon: link.kind === "bookmark" && /^https?:/.test(link.url) ? Sources.pageIcon(link.url) : "",
+      acc: link.keyword,
+      pv: {
+        title: link.name,
+        url: link.kind === "bookmark" ? link.url : "",
+        meta: [["Keyword", link.keyword], ["Kind", link.kind === "bookmark" ? "Bookmark keyword" : "Search engine alias"],
+          ["Note", "Sent to the site only when you pick this row."]],
+      },
+      actions: () => ready
+        ? [
+            A("Open in new tab", open("tab"), { hint: "↵" }),
+            A("Open in this tab", open("current"), { hint: "⌘↵" }),
+            A("Open in split view", open("split")),
+            A("Open in Glance", () => {
+              const filled = Query.fill(link, arg);
+              if (filled) this.#toastError(Query.openGlance(win, filled.url));
+            }),
+          ]
+        : [A("Type the search", () => this.#setQuery(`${link.keyword} `), { hint: "↵", keep: true })],
+    };
+  }
+
+  // Rows the query syntax adds: { top, sections }. top is the row that
+  // goes first, sections hold the rest.
+  #queryRows(query) {
+    const text = query.trim();
+    const value = Query.calc(text);
+    if (value !== null) return { top: this.#calcItem(value, text), sections: [] };
+    const out = { top: null, sections: [] };
+    const spec = Query.parse(text);
+    if (spec?.kind === "glance") out.top = this.#glanceItem(spec.term);
+    else if (spec?.kind === "split") {
+      const item = this.#splitItem(spec);
+      if (spec.strong) out.top = item;
+      else out.sections.push({ title: "Split view", items: [item] });
+    }
+    if (spec) return out;
+    const links = [];
+    const hit = Query.matchLink(text);
+    if (hit) {
+      const item = this.#linkItem(hit);
+      if (hit.link.user && !out.top) out.top = item;
+      else links.push(item);
+    }
+    if (!/\s/.test(text)) {
+      for (const link of Query.linksStartingWith(text).slice(0, 3)) links.push(this.#linkItem({ link, arg: "" }));
+    }
+    if (links.length) out.sections.push({ title: "Quicklinks", items: links });
+    return out;
+  }
+
   #filter(query, items) {
     if (!query.trim()) return items;
     return items
@@ -667,9 +827,13 @@ class Palette {
       }
     }
     if (want("cmd")) {
+      const firstWord = query.trim().toLowerCase().split(/\s+/)[0];
       for (const item of this.#commandItems()) {
         const found = match(query, item.title, item.sub);
-        if (found) scored.push({ group: "Commands", score: found.score + 5 + Usage.bonus(item.usage), item: { ...item, positions: found.positions } });
+        // A command with a lead word ranks low unless the search starts with it.
+        const lead = item.command?.lead;
+        const demote = lead && !lead.startsWith(firstWord) ? 10 : 0;
+        if (found) scored.push({ group: "Commands", score: found.score + 5 + Usage.bonus(item.usage) - demote, item: { ...item, positions: found.positions } });
       }
     }
     if (want("ws")) {
@@ -711,7 +875,8 @@ class Palette {
     scored.sort((a, b) => b.score - a.score);
 
     const url = scope || aboutHits ? null : Sources.fixupUrl(query);
-    const top = url ? [this.#urlItem(url)] : [];
+    const syntax = scope || aboutHits ? { top: null, sections: [] } : this.#queryRows(query);
+    const top = syntax.top ? [syntax.top] : url ? [this.#urlItem(url)] : [];
     const web = scope ? null : this.#webItem(query.trim());
     const sections = [];
     if (grouped) {
@@ -721,12 +886,13 @@ class Palette {
         rest = scored.slice(1);
       }
       sections.push({ title: "Top hit", items: top });
+      sections.push(...syntax.sections);
       const limits = { Pages: 8, Tabs: 8, Commands: 6, Workspaces: 3, "Recently closed": scope ? 40 : 3, Bookmarks: 5, History: 6 };
       for (const [group, limit] of Object.entries(limits)) {
         sections.push({ title: group, items: rest.filter(x => x.group === group).slice(0, limit).map(x => x.item) });
       }
     } else {
-      sections.push({ title: null, items: [...top, ...scored.slice(0, 40).map(x => x.item)] });
+      sections.push({ title: null, items: [...top, ...syntax.sections.flatMap(s => s.items), ...scored.slice(0, 40).map(x => x.item)] });
     }
     if (web) sections.push({ title: "Web", items: [web] });
     return { sections, empty: "Nothing matches." };

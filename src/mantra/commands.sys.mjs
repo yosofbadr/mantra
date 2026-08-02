@@ -282,11 +282,12 @@ export function buildCommands(win, helpers) {
     D("find.inPage", "Find in page", "Find", "cmd_find"),
     C("zen.commands", "Zen commands", "Find", () => helpers.openZenCommands()),
     C("repeat", "Repeat last command", "Other", () => helpers.repeat()),
-    // The label names the change it undoes.
+    // The label names the change it undoes. lead: it only ranks high when
+    // the search starts with "undo", so "sort" finds Sort before "Undo: Sort".
     Object.defineProperty(C("mantra.undo", "", "Tabs", async () => {
       const label = await Undo.undoLast(win);
       toast(label ? `Undone: ${label}` : "Nothing to undo");
-    }), "label", { get: () => (Undo.last(win) ? `Undo: ${Undo.last(win).label}` : "Undo last tab change"), enumerable: true }),
+    }, { lead: "undo" }), "label", { get: () => (Undo.last(win) ? `Undo: ${Undo.last(win).label}` : "Undo last tab change"), enumerable: true }),
 
     // Tabs
     C("tab.close", "Close tab", "Tabs", () => closeTabs([tab()])),

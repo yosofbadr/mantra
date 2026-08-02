@@ -343,7 +343,8 @@ export function splitTabSet(win) {
 }
 
 // Up to 4 tabs side by side (Zen's limit), in a grid when more than 2.
-export function splitTabs(win, tabs) {
+// layout: "vsep" (side by side), "hsep" (one above the other) or "grid".
+export function splitTabs(win, tabs, layout = null) {
   const valid = tabs.filter(t => live(t) && !t.hasAttribute("zen-glance-tab")).slice(0, 4);
   if (valid.length < 2) return "Pick at least 2 tabs";
   const splitter = win.gZenViewSplitter;
@@ -351,7 +352,7 @@ export function splitTabs(win, tabs) {
   const ws = valid[0].getAttribute("zen-workspace-id");
   const away = valid.filter(t => !isEssential(t) && t.getAttribute("zen-workspace-id") !== ws);
   if (ws && away.length) win.gZenWorkspaces.moveTabsToWorkspace(away, ws);
-  splitter.splitTabs(valid, valid.length > 2 ? "grid" : "vsep", 0);
+  splitter.splitTabs(valid, layout ?? (valid.length > 2 ? "grid" : "vsep"), 0);
   return null;
 }
 
