@@ -1,7 +1,7 @@
 """New tab opens the palette: ⌘T opens Mantra's palette instead of Zen's
 floating search, ⌘T again closes it, and Enter on an address opens it in a
-new tab. With "newTab": "zen", ⌘T shows Zen's search again. Also checks the
-clean theme's two-line rows.
+new tab. With "newTab": "zen", ⌘T shows Zen's search again. Also checks that the
+clean theme opens as a bare bar and ↓ shows one-line rows.
 Test profile only, runs in the background. The page comes from a local
 server on 127.0.0.1. Keeps mantra.json as it was and closes only its tab."""
 import os, sys, tempfile, subprocess, socket
@@ -41,9 +41,11 @@ try:
     check("A no tab opened yet, Zen's search stays shut", tabs() == before and not zen_search(), (tabs(), before, zen_search()))
     check("A the search box has focus", ex("return document.commandDispatcher.focusedElement?.classList.contains('zp-input')"))
 
+    check("B opens as a bare bar", ex("return document.getElementById('zl-pal').hasAttribute('compact')"))
+    act(DOWN); time.sleep(0.4)
     rows = ex("""return [...document.querySelectorAll('#zl-pal .zp-row')].slice(0, 6).map(r => {
       const cs = getComputedStyle(r); return [cs.display, r.getBoundingClientRect().height]; })""")
-    check("B rows are two-line grid rows at least 48px high", rows and all(d == "grid" and h >= 47.5 for d, h in rows), rows)
+    check("B ↓ shows one-line rows 38px high", rows and all(d == "flex" and h == 38 for d, h in rows), rows)
     size = ex("return getComputedStyle(document.querySelector('#zl-pal .zp-title') || document.body).fontSize")
     check("B row titles are 14px", size == "14px", size)
 

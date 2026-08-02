@@ -14,6 +14,9 @@ import * as Page from "./page.sys.mjs";
 import * as Automation from "./automation.sys.mjs";
 import * as Config from "./config.sys.mjs";
 
+// Split resize step, in percent of the parent pane.
+const RESIZE_STEP = 5;
+
 // Chord prefix -> group name shown in the chord menu.
 export const GROUPS = Object.freeze({
   b: "Tabs",
@@ -141,10 +144,13 @@ export const DEFAULT_KEYS = Object.freeze({
   "w g": "split.grid",
   "w n": "split.empty",
   "w d": "split.off",
-  "w w": "split.withTab",
   "w r": "split.rotate",
   "w f": "split.flip",
   "w =": "split.even",
+  "w >": "split.wider",
+  "w <": "split.narrower",
+  "w +": "split.taller",
+  "w -": "split.shorter",
   "w x": "split.leave",
 
   "z n": "folder.new",
@@ -306,12 +312,33 @@ export function buildCommands(win, helpers) {
   const P = (id, label, group, extra = {}) => C(id, label, group, count => helpers.pageAction(id, count), extra);
   const has = id => () => !!win.document.getElementById(id);
 
+  const canSplit = () => !tab().hasAttribute("zen-essential");
+  // Splits the tabs you ⌘-clicked in the sidebar. With only this tab, asks
+  // which tab goes beside it.
+  const splitWith = layout => {
+    const picked = win.gBrowser.selectedTabs;
+    if (picked.length > 1) {
+      const error = Ops.splitTabs(win, picked, layout);
+      return error ? toast(error) : undefined;
+    }
+    const current = tab();
+    ui.pick({
+      crumb: layout === "hsep" ? "Split top and bottom" : "Split side by side",
+      placeholder: layout === "hsep" ? "Pick a tab to show below this one…" : "Pick a tab to show beside this one…",
+      items: () => Ops.allTabs(win)
+        .filter(t => t !== current && !t.hasAttribute("zen-essential"))
+        .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))
+        .map(t => ({ tab: t, label: "Split with this tab", run: () => { const error = Sources.splitWithSelected(win, t, layout); if (error) toast(error); } })),
+    });
+  };
   const workspacesOn = () => Ops.workspaceList(win).length > 0;
   const foldersOn = () => !!win.gZenFolders && workspacesOn();
   const hasFolders = () => foldersOn() && Ops.folders(win).length > 0;
 
+  // Keys for use in a sentence. ␣ reads like an underscore there, so it is spelled out.
+  const spoken = id => helpers.keysFor(id)?.replaceAll("␣", "Space") || "";
   const undoHint = () => {
-    const keys = helpers.keysFor("mantra.undo");
+    const keys = spoken("mantra.undo");
     return keys ? ` ${keys} undoes.` : "";
   };
   const closed = n => toast(n ? `Closed ${plural(n, "tab")}.${undoHint()}` : "No tabs to close");
@@ -340,7 +367,7 @@ export function buildCommands(win, helpers) {
     ui.confirm({
       crumb,
       label: t => `Close ${plural(t.length, "tab")}`,
-      detail: `Undo brings them all back${helpers.keysFor("mantra.undo") ? ` (${helpers.keysFor("mantra.undo")})` : ""}`,
+      detail: `Undo brings them all back${spoken("mantra.undo") ? ` (${spoken("mantra.undo")})` : ""}`,
       tabs,
       run: t => closed(closeTabs(t)),
     });
@@ -422,7 +449,7 @@ export function buildCommands(win, helpers) {
   const harpoonMenu = (crumb = "Harpoon") => ui.pick({
     crumb,
     placeholder: "Harpoon: up to 4 tabs in this workspace…",
-    empty: `No tabs in Harpoon yet.${helpers.keysFor("harpoon.add") ? ` ${helpers.keysFor("harpoon.add")} adds this one.` : ""}`,
+    empty: `No tabs in Harpoon yet.${spoken("harpoon.add") ? ` ${spoken("harpoon.add")} adds this one.` : ""}`,
     filter: false,
     items: harpoonRows,
   });
@@ -465,7 +492,7 @@ export function buildCommands(win, helpers) {
   const confirmTabs = ({ crumb, verb, tabs, note = ago, run }) => ui.confirm({
     crumb,
     label: t => `${verb} ${plural(t.length, "tab")}`,
-    detail: verb === "Stash" ? `They go to a stashed list (${helpers.keysFor("tidy.stashes") || "Stashed tabs"}) and close` : `Undo brings them all back${helpers.keysFor("mantra.undo") ? ` (${helpers.keysFor("mantra.undo")})` : ""}`,
+    detail: verb === "Stash" ? `They go to a stashed list (${spoken("tidy.stashes") || "Stashed tabs"}) and close` : `Undo brings them all back${spoken("mantra.undo") ? ` (${spoken("mantra.undo")})` : ""}`,
     tabs,
     note,
     run,
@@ -1099,7 +1126,7 @@ export function buildCommands(win, helpers) {
       confirmTabs({ crumb: "Stash tabs", verb: "Stash", tabs, run: t => stashTabs(t) });
     }, { flow: true }),
     C("tidy.stashes", "Stashed tabs…", "Tidy", () => {
-      if (!Tidy.stashes().length) return toast(`Nothing stashed yet.${helpers.keysFor("tidy.stashTab") ? ` ${helpers.keysFor("tidy.stashTab")} stashes a tab.` : ""}`);
+      if (!Tidy.stashes().length) return toast(`Nothing stashed yet.${spoken("tidy.stashTab") ? ` ${spoken("tidy.stashTab")} stashes a tab.` : ""}`);
       ui.pick({ crumb: "Stashed tabs", placeholder: "Search stashed lists…", empty: "No stashed lists left.", items: stashRows });
     }, { flow: true }),
 
@@ -1120,7 +1147,7 @@ export function buildCommands(win, helpers) {
       });
     }, { flow: true, when: workspacesOn }),
     C("session.list", "Sessions…", "Sessions", () => {
-      if (!Tidy.sessions().length) return toast(`No sessions yet.${helpers.keysFor("session.save") ? ` ${helpers.keysFor("session.save")} saves this workspace.` : ""}`);
+      if (!Tidy.sessions().length) return toast(`No sessions yet.${spoken("session.save") ? ` ${spoken("session.save")} saves this workspace.` : ""}`);
       ui.pick({ crumb: "Sessions", placeholder: "Search sessions…", empty: "No sessions left.", items: sessionRows });
     }, { flow: true }),
     C("session.snapshots", "Snapshots…", "Sessions", () => {
@@ -1251,25 +1278,29 @@ export function buildCommands(win, helpers) {
     C("folder.expandAll", "Expand all folders", "Folders", () => win.gZenFolders.expandAllFolders(), { when: hasFolders }),
 
     // Split view
-    D("split.vertical", "Split selected tabs side by side", "Split view", "cmd_zenSplitViewVertical"),
-    D("split.horizontal", "Split selected tabs top and bottom", "Split view", "cmd_zenSplitViewHorizontal"),
-    D("split.grid", "Split selected tabs in a grid", "Split view", "cmd_zenSplitViewGrid"),
+    // Split: the tabs you ⌘-clicked in the sidebar, or this tab and one you pick.
+    C("split.vertical", "Split side by side…", "Split view", () => splitWith("vsep"), { flow: true, when: canSplit }),
+    C("split.horizontal", "Split top and bottom…", "Split view", () => splitWith("hsep"), { flow: true, when: canSplit }),
+    C("split.grid", "Split in a grid", "Split view", () => {
+      const tabs = win.gBrowser.selectedTabs;
+      if (tabs.length < 3) return toast("⌘-click 3 or 4 tabs in the sidebar first");
+      const error = Ops.splitTabs(win, tabs, "grid");
+      if (error) toast(error);
+    }),
     D("split.empty", "New empty split", "Split view", "cmd_zenNewEmptySplit"),
     D("split.off", "Unsplit", "Split view", "cmd_zenSplitViewUnsplit", { when: () => !!Ops.activeSplit(win) }),
-    C("split.withTab", "Split with another tab…", "Split view", () => {
-      const current = tab();
-      ui.pick({
-        crumb: "Split with",
-        placeholder: "Pick a tab to show beside this one…",
-        items: () => Ops.allTabs(win)
-          .filter(t => t !== current && !t.hasAttribute("zen-essential"))
-          .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))
-          .map(t => ({ tab: t, label: "Split with this tab", run: () => { const error = Sources.splitWithSelected(win, t); if (error) toast(error); } })),
-      });
-    }, { flow: true, when: () => !tab().hasAttribute("zen-essential") }),
     C("split.rotate", "Rotate tabs in the split", "Split view", () => Ops.rotateSplitTabs(win), { when: () => (Ops.activeSplit(win)?.tabs?.length ?? 0) > 1 }),
     C("split.flip", "Flip split between rows and columns", "Split view", () => Ops.flipSplitLayout(win), { when: () => !!Ops.activeSplit(win)?.layoutTree }),
     C("split.even", "Make split panes the same size", "Split view", () => Ops.evenSplitSizes(win), { when: () => !!Ops.activeSplit(win)?.layoutTree }),
+    // repeat: the chord stays in the w group, so ⌘. w > > > keeps going.
+    ...[
+      ["split.wider", "Make this pane wider", "width", RESIZE_STEP],
+      ["split.narrower", "Make this pane narrower", "width", -RESIZE_STEP],
+      ["split.taller", "Make this pane taller", "height", RESIZE_STEP],
+      ["split.shorter", "Make this pane shorter", "height", -RESIZE_STEP],
+    ].map(([id, label, axis, step]) => C(id, label, "Split view", () => {
+      if (!Ops.resizeSplit(win, axis, step)) toast(axis === "width" ? "No pane to the side of this one" : "No pane above or below this one");
+    }, { repeat: true, when: () => Ops.inSplit(win) })),
     C("split.leave", "Take this tab out of the split", "Split view", () => Ops.leaveSplit(win), { when: () => Ops.inSplit(win) }),
 
     // Glance
@@ -1628,6 +1659,8 @@ export function autoKeys(config) {
 
 // Search engines installed in Firefox, as "s <letter>" chords. The letter is
 // the engine's alias without "@", or the first free letter of its name.
+// "s s" searches the site you are on. search: { withEngine(engine),
+// thisSite() } from mantra.uc.js, which open the palette's site search.
 // Newer Firefox builds dropped Services.search in favour of this module.
 function searchService() {
   try {
@@ -1637,7 +1670,7 @@ function searchService() {
   }
 }
 
-export async function engineCommands(win) {
+export async function engineCommands(win, search) {
   let engines = [];
   try {
     engines = await searchService().getVisibleEngines();
@@ -1645,8 +1678,11 @@ export async function engineCommands(win) {
     console.error("[mantra] can't list search engines", error);
     return [];
   }
-  const used = new Set();
-  const out = [];
+  const used = new Set(["s"]);
+  const out = [{
+    chord: "s s",
+    command: { id: "search.site", label: "Search this site", group: "Search with", run: () => search.thisSite() },
+  }];
   for (const engine of engines) {
     const candidates = [
       ...(engine.aliases || []).map(alias => alias.replace(/^@/, "")[0]),
@@ -1661,7 +1697,7 @@ export async function engineCommands(win) {
         id: `search.${engine.name}`,
         label: `Search ${engine.name}`,
         group: "Search with",
-        run: () => win.gURLBar.search("", { searchEngine: engine, searchModeEntry: "shortcut" }),
+        run: () => search.withEngine(engine),
       },
     });
   }

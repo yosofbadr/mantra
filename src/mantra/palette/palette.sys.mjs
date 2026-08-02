@@ -2,8 +2,9 @@
 // Search tabs in every workspace, commands, workspaces, history and
 // bookmarks in one list. Enter runs the main action, Cmd+Enter the second,
 // Cmd+K (or → at the end of the text) lists every action for the row.
-// Two looks, from the mockup: "clean" (centered box, groups, keycaps) and
-// "terminal" (large split view, one ranked list, monospace).
+// Two looks: "clean" (a compact bar that grows a one-line-per-row list as
+// you type; preview on ⌘Y) and "terminal" (large split view,
+// monospace).
 // No network code. Text from pages (titles, URLs) only ever goes into
 // textContent, never into markup.
 
@@ -27,6 +28,8 @@ const SCOPES = {
   "*": { name: "Bookmarks", placeholder: "Search bookmarks…" },
   "<": { name: "Closed", placeholder: "Search recently closed tabs and windows…" },
 };
+// The quiet word at the right of a row in the clean look.
+const TYPE_WORD = { tab: "Tab", cmd: "Command", ws: "Workspace", hist: "History", book: "Bookmark", url: "Address", web: "Web search", closed: "Closed", page: "Page", dl: "Download", ext: "Extension", calc: "Calculator", split: "Split view", link: "Quicklink", glance: "Glance" };
 const KIND_LABEL = { tab: "tab", cmd: "cmd", ws: "space", hist: "hist", book: "book", url: "url", web: "web", opt: "", do: "do", closed: "closed", page: "page", dl: "dl", ext: "ext", calc: "calc", split: "split", link: "link", glance: "glance" };
 const GLYPHS = {
   Tabs: "▭", Find: "⌕", Workspaces: "◫", "Split view": "◨", View: "◐", Copy: "⧉",
@@ -74,6 +77,7 @@ class Palette {
   #quickTimer = 0;
   #tabIds = new WeakMap();
   #nextTabId = 1;
+  #preview = false; // clean look: preview pane shown (⌘Y)
 
   constructor(win, host) {
     this.#win = win;
@@ -93,15 +97,16 @@ class Palette {
   }
 
   // scope: null, "@", ">", "#" or "*". first: a step view to open on
-  // instead of the search (Esc then closes the palette).
-  open(scope = null, first = null) {
+  // instead of the search (Esc then closes the palette). engine: a site
+  // search link (Query.engineLink) to start in.
+  open(scope = null, first = null, { engine = null } = {}) {
     this.#build();
     if (!this.isOpen) {
       const focused = this.#doc.commandDispatcher.focusedElement;
       this.#restoreFocus = !focused || focused.localName === "browser" ? null : focused;
       this.#openedAt = Date.now();
     }
-    this.#views = [first ? { query: "", cursor: 0, key: null, ...first } : { root: true, scope, query: "", cursor: 0, key: null, marked: new Map() }];
+    this.#views = [first ? { query: "", cursor: 0, key: null, ...first } : { root: true, scope, engine, query: "", cursor: 0, key: null, marked: new Map() }];
     this.#actions = null;
     this.#places = null;
     this.#placeBox();
@@ -113,6 +118,19 @@ class Palette {
     this.#el.input.select();
     Sources.defaultEngine();
     Query.load().then(() => this.isOpen && this.#view()?.root && this.#view().query.trim() && this.#render());
+  }
+
+  // Site search with a Firefox engine, from "s <letter>" and "s s". With
+  // text (the page's selection) the search runs at once. site: a host for
+  // engines that don't know the site ("site:host" goes in front).
+  searchWith(engine, { site = null, text = "" } = {}) {
+    const link = Query.engineLink(engine, site);
+    if (text) {
+      const filled = Query.fill(link, text);
+      if (filled) Sources.openUrl(this.#win, filled.url, "tab", filled.postData);
+      return;
+    }
+    this.open(null, null, { engine: link });
   }
 
   // A step asked for by a command: pick from a list, type a value, or
@@ -176,10 +194,21 @@ class Palette {
       if (!event.repeat) this.#undo();
       return true;
     }
+    // The bare bar has no row to run.
+    if (key === "Enter" && this.#compact()) return true;
     // Ctrl+Enter runs the row (or action) and keeps the palette open.
     if (key === "Enter" && ctrl) {
       if (this.#actions) this.#runKeepOpen(this.#actions.item, this.#actionList()[this.#actions.cursor]);
       else if (this.#current()) this.#runKeepOpen(this.#current(), this.#current().actions()[0]);
+      return true;
+    }
+    if (meta && !event.shiftKey && key.toLowerCase() === "y" && this.#host.theme() === "clean") {
+      if (!event.repeat) this.#togglePreview();
+      return true;
+    }
+    // Tab on a site search row starts that search (the name becomes a chip).
+    if (key === "Tab" && !event.shiftKey && !this.#actions && this.#current()?.chip) {
+      this.#setEngine(this.#current().chip);
       return true;
     }
     if (meta && event.shiftKey && key.toLowerCase() === "c" && view.root && !this.#actions) {
@@ -214,6 +243,14 @@ class Palette {
     const down = key === "ArrowDown" || (ctrl && (key === "n" || key === "j")) || (key === "Tab" && !event.shiftKey);
     const up = key === "ArrowUp" || (ctrl && (key === "p" || key === "k")) || (key === "Tab" && event.shiftKey);
     if (down || up) {
+      // The bare bar opens its list (recent tabs, favorites) on ↓.
+      if (this.#compact()) {
+        if (down) {
+          view.expanded = true;
+          this.#render();
+        }
+        return true;
+      }
       this.#move(down ? 1 : -1);
       return true;
     }
@@ -232,6 +269,11 @@ class Palette {
       return true;
     }
     if (key === "Backspace" && !this.#actions && !input.value && !meta) {
+      if (view.root && view.engine) {
+        view.engine = null;
+        this.#queryChanged();
+        return true;
+      }
       if (view.root && view.scope) {
         view.scope = null;
         this.#queryChanged();
@@ -302,14 +344,16 @@ class Palette {
   }
 
   // spec.type:
-  //   "pick"    { items: () => rows, filter = true }
+  //   "pick"    { items: () => rows, filter = true } filter: false keeps
+  //             the rows in their order while text narrows them.
   //   "ask"     { value, submit(text), label(text) } one row that runs submit.
   //             verb names the row's action ("Save"). flow: true when
   //             submit opens another step.
   //   "confirm" { label(tabs), detail, tabs, run(tabs) } with an optional tab
   //             list you can trim before confirming. note(tab) adds text to
   //             a tab's row. trim: false shows the list without "Leave this
-  //             tab out" (a preview, such as a new sort order).
+  //             tab out" (a preview, such as a new sort order). There is
+  //             nothing to search, so the text field is read-only.
   // Every type takes crumb, placeholder and empty. A row is
   // { title, sub, glyph, icon, acc, color, tab, key, run, label, keep,
   //   flow, danger, actions: [{ label, run, hint, keep, flow, danger }] }.
@@ -330,6 +374,7 @@ class Palette {
       const kept = spec.tabs ? [...spec.tabs] : null;
       return {
         ...base,
+        noText: true,
         placeholder: spec.placeholder ?? "Enter to confirm, Esc to go back",
         items: () => {
           const tabs = kept ? kept.filter(t => t.isConnected && !t.closing) : null;
@@ -351,7 +396,7 @@ class Palette {
       ...base,
       items: query => {
         const rows = spec.items().map(row => this.#rowItem(row));
-        return spec.filter === false ? rows : this.#filter(query, rows);
+        return this.#filter(query, rows, spec.filter === false);
       },
     };
   }
@@ -387,6 +432,9 @@ class Palette {
     } else if (view.marked?.size) {
       view.marked.clear();
       this.#render();
+    } else if (view.root && view.engine) {
+      view.engine = null;
+      this.#queryChanged();
     } else if (view.root && view.scope) {
       view.scope = null;
       this.#queryChanged();
@@ -402,10 +450,18 @@ class Palette {
   #onInput() {
     const view = this.#view();
     let value = this.#el.input.value;
-    if (view.root && !view.scope && SCOPES[value[0]]) {
+    if (view.root && !view.scope && !view.engine && SCOPES[value[0]]) {
       view.scope = value[0];
       value = value.slice(1).trimStart();
       this.#el.input.value = value;
+    }
+    // A site search keyword and a space ("y ") turn into a chip.
+    const keyword = view.root && !view.scope && !view.engine && /^(\S+) $/.exec(value);
+    const hit = keyword ? Query.matchLink(keyword[1]) : null;
+    if (hit?.link.needsArg) {
+      view.engine = hit.link;
+      value = "";
+      this.#el.input.value = "";
     }
     view.query = value;
     this.#queryChanged();
@@ -416,6 +472,41 @@ class Palette {
     view.cursor = 0;
     view.key = null;
     this.#render();
+  }
+
+  #setEngine(link) {
+    const view = this.#view();
+    if (!view.root) return;
+    view.scope = null;
+    view.engine = link;
+    this.#setQuery("");
+  }
+
+  // Clean look, main search with nothing typed: only the bar shows.
+  #compact() {
+    const view = this.#view();
+    return this.#host.theme() === "clean" && !!view?.root && !view.scope && !view.engine && !view.query && !view.expanded
+      && !this.#markedTabs().length && !this.#actions;
+  }
+
+  #togglePreview() {
+    this.#preview = !this.#preview;
+    this.#render();
+  }
+
+  #previewShown() {
+    return this.#host.theme() !== "clean" || this.#preview;
+  }
+
+  #typeWord(item) {
+    if (item.kind === "tab") {
+      if (item.tab === this.#win.gBrowser.selectedTab) return "Current tab";
+      if (item.essential) return "Essential";
+      return item.ws && !item.ws.active ? `Tab · ${item.ws.name}` : "Tab";
+    }
+    if (item.kind === "link") return item.link?.needsArg ? "Site search" : "Quicklink";
+    if (item.kind === "ws" && item.ws?.active) return "Current workspace";
+    return TYPE_WORD[item.kind] ?? "";
   }
 
   // Section: results
@@ -711,24 +802,30 @@ class Palette {
     };
   }
 
-  #linkItem({ link, arg }) {
+  // chip: true when the site search is the chip (the row then only asks
+  // for text). A site search row without text starts the search: Enter or
+  // Tab makes it the chip.
+  #linkItem({ link, arg }, chip = false) {
     const win = this.#win;
     const ready = !!arg || !link.needsArg;
     const title = !ready
-      ? `${link.name}: type what to search for`
-      : link.kind === "engine"
+      ? chip ? `Type to search ${link.name}` : `Search ${link.name}`
+      : link.needsArg
         ? `Search ${link.name} for "${arg}"`
         : arg ? `${link.name}: ${arg}` : `Open ${link.name}`;
     const open = where => () => {
       const filled = Query.fill(link, arg);
       if (filled) Sources.openUrl(win, filled.url, where, filled.postData);
     };
+    const sub = link.site ? `${link.engine.name}, this site only` : link.kind === "bookmark" ? link.url : link.keyword ? `${link.keyword} then space` : "";
     return {
-      key: `link:${link.keyword}`,
-      usage: `link:${link.keyword}`,
+      key: `link:${link.keyword}:${link.site ?? ""}`,
+      usage: link.site ? null : `link:${link.keyword}`,
       kind: "link",
+      link,
+      chip: !ready && !chip ? link : null,
       title,
-      sub: link.kind === "bookmark" ? `${link.keyword} · ${link.url}` : `${link.keyword} · ${link.name} search`,
+      sub: chip ? "" : sub,
       glyph: "↗",
       icon: link.kind === "bookmark" && /^https?:/.test(link.url) ? Sources.pageIcon(link.url) : "",
       acc: link.keyword,
@@ -748,7 +845,7 @@ class Palette {
               if (filled) this.#toastError(Query.openGlance(win, filled.url));
             }),
           ]
-        : [A("Type the search", () => this.#setQuery(`${link.keyword} `), { hint: "↵", keep: true })],
+        : chip ? [] : [A(`Search ${link.name}`, () => this.#setEngine(link), { hint: "↵", keep: true })],
     };
   }
 
@@ -781,15 +878,15 @@ class Palette {
     return out;
   }
 
-  #filter(query, items) {
+  #filter(query, items, keepOrder = false) {
     if (!query.trim()) return items;
-    return items
+    const found = items
       .map(item => {
         const found = match(query, item.title, item.sub || "");
         return found ? { ...item, positions: found.positions, score: found.score } : null;
       })
-      .filter(Boolean)
-      .sort((a, b) => b.score - a.score);
+      .filter(Boolean);
+    return keepOrder ? found : found.sort((a, b) => b.score - a.score);
   }
 
   #browseCtx() {
@@ -858,9 +955,22 @@ class Palette {
     return places && places.query === query && places.scope === scope ? places.rows : [];
   }
 
-  #rootResults(query, scope, grouped) {
-    if ((!scope || scope === "@") && Filters.hasFilters(query)) return this.#filteredResults(query, grouped);
-    if (!query.trim()) return { sections: this.#emptyResults(scope), empty: scope ? `No ${SCOPES[scope].name.toLowerCase()} yet.` : "" };
+  // A site search: the search itself first, then pages from that site
+  // in history and bookmarks.
+  #engineResults(link, query) {
+    const text = query.trim();
+    const items = [this.#linkItem({ link, arg: text }, true)];
+    if (text) {
+      for (const row of this.#placesFor(query, `site:${Query.linkHost(link)}`).slice(0, 8)) items.push(this.#placeItem(row));
+    }
+    return { sections: [{ title: null, items }], empty: "" };
+  }
+
+  // One ranked list. Sections only label the lists a scope shows with
+  // nothing typed (tabs by workspace, commands by group).
+  #rootResults(query, scope) {
+    if ((!scope || scope === "@") && Filters.hasFilters(query)) return this.#filteredResults(query);
+    if (!query.trim()) return { sections: this.#emptyResults(scope), headers: !!scope, empty: scope ? `No ${SCOPES[scope].name.toLowerCase()} yet.` : "" };
     const win = this.#win;
     const want = kind => !scope || { "@": ["tab"], ">": ["cmd", "ws"], "#": ["hist", "book"], "*": ["book"], "<": ["closed"] }[scope].includes(kind);
     const scored = [];
@@ -936,29 +1046,14 @@ class Palette {
     const syntax = scope || aboutHits ? { top: null, sections: [] } : this.#queryRows(query);
     const top = syntax.top ? [syntax.top] : url ? [this.#urlItem(url)] : [];
     const web = scope ? null : this.#webItem(query.trim());
-    const sections = [];
-    if (grouped) {
-      let rest = scored;
-      if (!top.length && scored.length) {
-        top.push(scored[0].item);
-        rest = scored.slice(1);
-      }
-      sections.push({ title: "Top hit", items: top });
-      sections.push(...syntax.sections);
-      const limits = { Pages: 8, Tabs: 8, Commands: 6, Workspaces: 3, "Recently closed": scope ? 40 : 3, Bookmarks: 5, History: 6 };
-      for (const [group, limit] of Object.entries(limits)) {
-        sections.push({ title: group, items: rest.filter(x => x.group === group).slice(0, limit).map(x => x.item) });
-      }
-    } else {
-      sections.push({ title: null, items: [...top, ...syntax.sections.flatMap(s => s.items), ...scored.slice(0, 40).map(x => x.item)] });
-    }
-    if (web) sections.push({ title: "Web", items: [web] });
-    return { sections, empty: "Nothing matches." };
+    const items = [...top, ...syntax.sections.flatMap(s => s.items), ...scored.slice(0, 40).map(x => x.item)];
+    if (web) items.push(web);
+    return { sections: [{ title: null, items }], empty: "Nothing matches." };
   }
 
   // Tabs only, narrowed by filters (see filters.sys.mjs), then by the text.
   // Every match is listed, so "mark all" and bulk actions see all of them.
-  #filteredResults(query, grouped) {
+  #filteredResults(query) {
     const win = this.#win;
     const parsed = Filters.parse(query);
     const entries = Sources.tabs(win).map(entry => ({ ...entry, url: Sources.tabUrl(entry.tab) }));
@@ -982,7 +1077,7 @@ class Palette {
     const label = Filters.describe(parsed.filters);
     sections.push({ title: label ? `Tabs · ${label} · ${scored.length}` : "Tabs", items: scored.map(x => x.item) });
     const empty = parsed.errors.length ? parsed.errors.join(". ") : "No tab matches these filters.";
-    return { sections, empty, boxTitle: label ? `Tabs · ${label}` : "" };
+    return { sections, headers: true, empty, boxTitle: label ? `Tabs · ${label}` : "" };
   }
 
   // Completions for the filter being typed ("is:", "ws:wo", ...). Choosing
@@ -1035,7 +1130,8 @@ class Palette {
   #computeResults() {
     const view = this.#view();
     let result;
-    if (view.root) result = this.#rootResults(view.query, view.scope, this.#host.theme() === "clean");
+    if (view.root && view.engine) result = this.#engineResults(view.engine, view.query);
+    else if (view.root) result = this.#rootResults(view.query, view.scope);
     else result = { sections: [{ title: null, items: view.items(view.query) }], empty: view.empty };
     result.sections = result.sections.filter(s => s.items.length);
     result.flat = result.sections.flatMap(s => s.items);
@@ -1055,8 +1151,11 @@ class Palette {
     const view = this.#view();
     if (!view.root || view.scope === "@" || view.scope === ">") return;
     const query = view.query.trim();
-    const scope = view.scope;
-    if (!query && !scope) return;
+    const host = view.engine ? Query.linkHost(view.engine) : null;
+    // A site search keeps its rows apart with a scope of its own.
+    const scope = view.engine ? `site:${host}` : view.scope;
+    if (!query && (!scope || view.engine)) return;
+    if (view.engine && !host) return;
     const places = this.#places;
     if (places && places.query === view.query && places.scope === scope) return;
     clearTimeout(this.#placesTimer);
@@ -1064,7 +1163,7 @@ class Palette {
     this.#placesTimer = setTimeout(async () => {
       let rows = [];
       try {
-        rows = await Sources.searchPlaces(query, scope, query ? 30 : 40);
+        rows = await Sources.searchPlaces(query, host ? null : scope, query ? 30 : 40, host);
       } catch (error) {
         console.error("[mantra] history search failed", error);
       }
@@ -1219,6 +1318,7 @@ class Palette {
       }
     }
     if (this.#results.flat.length > 1) out.push(A("Copy all results", () => this.#copyResults(), { keep: true, hint: "⌘⇧C" }));
+    if (this.#host.theme() === "clean") out.push(A(this.#preview ? "Hide preview" : "Show preview", () => this.#togglePreview(), { keep: true, hint: "⌘Y" }));
     return out;
   }
 
@@ -1504,6 +1604,7 @@ class Palette {
   }
 
   #openActions() {
+    if (this.#compact()) return;
     const marked = this.#markedTabs();
     const item = marked.length ? this.#bulkItem(marked) : this.#current();
     if (!item) return;
@@ -1551,6 +1652,15 @@ class Palette {
     const back = m("div", "zp-back");
     const box = m("div", "zp-box");
     const head = m("div", "zp-head");
+    const SVG = "http://www.w3.org/2000/svg";
+    const lens = this.#doc.createElementNS(SVG, "svg");
+    lens.setAttribute("class", "zp-lens");
+    lens.setAttribute("viewBox", "0 0 16 16");
+    const ring = this.#doc.createElementNS(SVG, "circle");
+    for (const [name, value] of [["cx", "7"], ["cy", "7"], ["r", "5"]]) ring.setAttribute(name, value);
+    const stem = this.#doc.createElementNS(SVG, "path");
+    stem.setAttribute("d", "M11 11l3.5 3.5");
+    lens.append(ring, stem);
     const crumbs = m("span", "zp-crumbs");
     const scope = m("span", "zp-scope");
     const input = m("input", "zp-input");
@@ -1559,7 +1669,8 @@ class Palette {
     const count = m("span", "zp-count");
     const marks = m("span", "zp-marks");
     marks.hidden = true;
-    head.append(crumbs, scope, input, marks, count);
+    const tip = m("span", "zp-tip", "↓ recent");
+    head.append(lens, crumbs, scope, input, marks, count, tip);
     const body = m("div", "zp-body");
     const listBox = m("div", "zp-listbox");
     const list = m("div", "zp-list");
@@ -1657,11 +1768,16 @@ class Palette {
     this.#computeResults();
     const view = this.#view();
     const el = this.#el;
+    el.root.toggleAttribute("compact", this.#compact());
+    el.root.toggleAttribute("preview", theme === "clean" && this.#preview);
 
     el.crumbs.replaceChildren(...this.#views.filter(v => v.crumb).map(v => this.#make("span", "zp-crumb", v.crumb)));
-    el.scope.hidden = !view.scope;
-    el.scope.textContent = view.scope ? (theme === "terminal" ? view.scope : SCOPES[view.scope].name) : "";
-    el.input.setAttribute("placeholder", view.placeholder ?? (view.scope ? SCOPES[view.scope].placeholder : "Search tabs, commands, history, or type a URL…"));
+    el.scope.hidden = !view.scope && !view.engine;
+    el.scope.textContent = view.engine ? view.engine.name : view.scope ? (theme === "terminal" ? view.scope : SCOPES[view.scope].name) : "";
+    const placeholder = view.engine ? `Search ${view.engine.name}…` : view.scope ? SCOPES[view.scope].placeholder : "Search tabs, commands, history, or type a URL…";
+    el.input.setAttribute("placeholder", view.placeholder ?? placeholder);
+    el.input.readOnly = !!view.noText;
+    el.root.toggleAttribute("notext", !!view.noText);
     // A step opened straight from a chord is the only view, so check root.
     el.head.dataset.title = this.#view().root ? "Find" : "Step";
     el.count.textContent = theme === "terminal" && view.query ? `${this.#results.flat.length}` : "";
@@ -1670,7 +1786,7 @@ class Palette {
     el.list.replaceChildren();
     let index = 0;
     for (const section of this.#results.sections) {
-      if (section.title && theme === "clean") el.list.appendChild(this.#make("div", "zp-sec", section.title));
+      if (section.title && theme === "clean" && this.#results.headers) el.list.appendChild(this.#make("div", "zp-sec", section.title));
       for (const item of section.items) el.list.appendChild(this.#row(item, index++));
     }
     if (!this.#results.flat.length) {
@@ -1696,7 +1812,15 @@ class Palette {
     if (item.usage && this.#favKeys().has(item.usage)) row.appendChild(this.#make("span", "zp-fav", "★"));
     if (item.sub) row.appendChild(this.#make("span", "zp-sub", item.alias ? `${item.sub} · ${item.alias}` : item.sub));
     const acc = this.#make("span", "zp-acc");
-    if (item.chord) {
+    if (this.#host.theme() === "clean" && this.#view().root) {
+      // A quiet type word. Keys show on the selected row only (CSS).
+      acc.appendChild(this.#make("span", "zp-type", this.#typeWord(item)));
+      if (item.chord) {
+        const keys = this.#make("span", "zp-keys");
+        for (const part of item.chord) keys.appendChild(this.#make("kbd", "", part));
+        acc.appendChild(keys);
+      }
+    } else if (item.chord) {
       for (const part of item.chord) acc.appendChild(this.#make("kbd", "", part));
     } else if (item.acc) {
       if (item.color) {
@@ -1761,11 +1885,11 @@ class Palette {
       row.classList.add("cur");
       if (scroll) row.scrollIntoView({ block: "nearest" });
     }
-    const item = this.#current();
+    const item = this.#compact() ? null : this.#current();
     this.#setHighlight(item?.kind === "tab" ? item.tab : null);
     // A broken preview must not stop the palette from opening and taking focus.
     try {
-      this.#renderPreview(item);
+      this.#renderPreview(this.#previewShown() ? item : null);
     } catch (error) {
       console.error("[mantra] preview failed", item?.key, error);
       this.#el.prev.replaceChildren();
@@ -1811,7 +1935,7 @@ class Palette {
       }
       return;
     }
-    foot.appendChild(m("span", "zp-brand", "Mantra"));
+    foot.appendChild(m("span", "zp-brand", marked ? "Marked tabs" : (item && this.#view().root && this.#typeWord(item)) || "Mantra"));
     if (primary) {
       const span = m("span", "zp-primary", primary);
       span.appendChild(m("kbd", "", "↵"));
@@ -1886,17 +2010,15 @@ class Palette {
       add("State", state);
       add("Last used", tab === this.#win.gBrowser.selectedTab ? "now" : ago(tab.lastAccessed));
     } else if (item.kind === "cmd") {
+      // Only what helps you use it: the keys and the alias. The group is
+      // already on the row.
       pv.append(this.#icon(item, "zp-bigicon"), m("div", "zp-pv-title", item.title));
-      add("Group", item.sub);
       if (item.chord) {
         const keys = m("dd");
         for (const part of item.chord) keys.appendChild(m("kbd", "", part));
         add("Keys", keys);
       }
-      const used = Usage.count(item.usage);
-      add("Used here", used ? `${used} time${used === 1 ? "" : "s"}` : "not yet");
       add("Alias", item.alias);
-      add("Id", item.command?.id ?? item.key.replace(/^zen:/, ""));
     } else if (item.kind === "ws" && item.ws) {
       pv.append(this.#icon(item, "zp-bigicon"), m("div", "zp-pv-title", item.ws.name));
       const count = Sources.tabs(this.#win).filter(t => t.ws?.id === item.ws.id).length;

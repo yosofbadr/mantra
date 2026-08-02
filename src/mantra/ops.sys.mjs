@@ -419,6 +419,42 @@ export function evenSplitSizes(win) {
   return true;
 }
 
+// Makes the current tab's pane wider or narrower (axis "width") or taller or
+// shorter (axis "height") by step percent of its parent, like vim's Ctrl-w > <
+// + -. The size comes from the neighbour after the pane (before it for the
+// last pane). No pane goes below MIN_PANE percent. Returns false when there
+// is nothing to resize along that axis.
+const MIN_PANE = 10;
+export function resizeSplit(win, axis, step) {
+  const splitter = win.gZenViewSplitter;
+  const view = activeSplit(win);
+  if (!view?.layoutTree) return false;
+  const want = axis === "width" ? "row" : "column";
+  const path = [];
+  const find = node => {
+    path.push(node);
+    if (node.tab === currentTab(win) || node.tabs?.includes?.(currentTab(win))) return true;
+    for (const child of node.children ?? []) if (find(child)) return true;
+    path.pop();
+    return false;
+  };
+  if (!find(view.layoutTree)) return false;
+  for (let i = path.length - 1; i > 0; i--) {
+    const parent = path[i - 1];
+    if (parent.direction !== want || parent.children.length < 2) continue;
+    const node = path[i];
+    const at = parent.children.indexOf(node);
+    const other = parent.children[at + 1] ?? parent.children[at - 1];
+    const change = Math.max(MIN_PANE - node.sizeInParent, Math.min(step, other.sizeInParent - MIN_PANE));
+    if (!change) return true;
+    node.sizeInParent = parseFloat((node.sizeInParent + change).toFixed(4));
+    other.sizeInParent = parseFloat((other.sizeInParent - change).toFixed(4));
+    redraw(splitter, view);
+    return true;
+  }
+  return false;
+}
+
 // Takes the current tab out of its split view and keeps it selected.
 export function leaveSplit(win) {
   const container = currentTab(win).linkedBrowser?.closest(".browserSidebarContainer");

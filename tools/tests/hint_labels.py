@@ -82,7 +82,8 @@ try:
         open_page(f"{tone}.html", f"J1 {tone}")
         keys("f", wait=0.8); shot(f"hints-{tone}")
         if tone == "light":
-            keys("s", wait=0.5); shot("hints-typed")
+            # 162 targets: a s d f j k click at once, l to o start groups.
+            keys("l", wait=0.5); shot("hints-typed")
         keys(ESC, wait=0.3)
         check(f"B hints on the {tone} page come and go", sel().startswith(f"J1 {tone}"), sel())
 finally:

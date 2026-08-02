@@ -123,17 +123,47 @@ export function matchLink(query) {
 }
 
 // Quicklinks whose keyword starts with what is typed, for completion.
+// Site searches also match by name ("you" finds YouTube).
 export function linksStartingWith(word) {
   const w = word.toLowerCase();
   if (!w) return [];
-  return links.filter(l => l.keyword.startsWith(w) && l.keyword !== w);
+  return links.filter(l => l.keyword !== w && (l.keyword.startsWith(w) || (l.needsArg && w.length > 1 && l.name.toLowerCase().startsWith(w))));
+}
+
+// Section: site search
+
+// A site search for an engine from Firefox's list. site: a host, for
+// "search this site" with an engine that doesn't know the site (the
+// search gets "site:host" in front).
+export function engineLink(engine, site = null) {
+  const alias = (engine.alias || engine.aliases?.[0] || "").replace(/^@/, "").toLowerCase();
+  return { keyword: alias, name: site ?? engine.name, kind: "engine", engine, site, user: true, needsArg: true };
+}
+
+// The site a search goes to, so history can be narrowed to it.
+export function linkHost(link) {
+  if (link.site) return link.site.replace(/^www\./, "").toLowerCase();
+  if (link.kind === "engine") return hostOf(link.engine.getSubmission("x")?.uri.spec ?? "");
+  return hostOf(link.url.replace(/%s/gi, "x"));
+}
+
+// The engine whose searches go to this host, or null.
+export async function engineForHost(host) {
+  const want = host.replace(/^www\./, "").toLowerCase();
+  if (!want) return null;
+  try {
+    const engines = (await searchService().getVisibleEngines?.()) ?? [];
+    return engines.find(e => hostOf(e.getSubmission("x")?.uri.spec ?? "") === want) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 // { url, postData } or null when the link can't be filled (no engine
 // submission). The clipboard is only read here, when the link runs.
 export function fill(link, arg) {
   if (link.kind === "engine") {
-    const submission = link.engine.getSubmission(arg);
+    const submission = link.engine.getSubmission(link.site ? `site:${link.site} ${arg}` : arg);
     return submission ? { url: submission.uri.spec, postData: submission.postData } : null;
   }
   let url = link.url;

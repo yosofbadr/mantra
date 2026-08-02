@@ -578,7 +578,7 @@ export class BrowseMode {
     this.#selected.clear();
     this.#index = Math.min(this.#hiIndex(), Math.max(0, this.#rows.length - 1 - closed));
     if (closed > 1) {
-      const keys = this.#host.keysFor("mantra.undo");
+      const keys = this.#host.keysFor("mantra.undo")?.replaceAll("␣", "Space");
       this.#host.toast(`Closed ${closed} tabs. u${keys ? ` or ${keys}` : ""} undoes.`);
     }
     this.#schedule();

@@ -86,17 +86,27 @@ class Layer {
   }
 }
 
-// Hint labels: large, bold and high contrast. Dark labels on light pages,
-// yellow labels on dark pages, so they stand out from the page either way.
-const LABEL_CSS = "position:absolute;padding:2px 5px;border-radius:5px;font:700 13px/1.15 ui-monospace,SFMono-Regular,Menlo,monospace;"
-  + "letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;";
+// Hint labels sit just above the top-left corner of their link, so the
+// link text stays readable. Each label shows one letter: the next one to
+// type. Solid labels act at once; outlined labels are groups (press the
+// letter, then each link in the group shows its own letter). Dark labels on
+// light pages, yellow on dark pages.
+const LABEL_CSS = "position:absolute;padding:1px 3px;border-radius:3px;font:700 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;"
+  + "letter-spacing:.03em;text-transform:uppercase;white-space:nowrap;transition:opacity .12s;";
 const LABEL_THEME = {
-  light: "background:#18181f;color:#fff;border:1px solid rgba(255,255,255,.28);box-shadow:0 1px 2px rgba(0,0,0,.25),0 3px 10px rgba(0,0,0,.28);",
-  dark: "background:#ffd75e;color:#17140a;border:1px solid rgba(0,0,0,.45);box-shadow:0 1px 2px rgba(0,0,0,.4),0 3px 10px rgba(0,0,0,.45);",
+  light: {
+    act: "background:#18181f;color:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25),0 2px 6px rgba(0,0,0,.2);",
+    group: "background:#fff;color:#18181f;box-shadow:inset 0 0 0 1.5px #18181f,0 1px 3px rgba(0,0,0,.18);",
+  },
+  dark: {
+    act: "background:#ffd75e;color:#17140a;box-shadow:0 1px 2px rgba(0,0,0,.4),0 2px 6px rgba(0,0,0,.4);",
+    group: "background:#17140a;color:#ffd75e;box-shadow:inset 0 0 0 1.5px #ffd75e,0 1px 3px rgba(0,0,0,.4);",
+  },
 };
-// Typed letters fade, the next letter to type gets the accent.
-const LABEL_TYPED = "opacity:.4;";
-const LABEL_NEXT = { light: "color:#ffd75e;", dark: "color:#b4380c;" };
+// After a group's letter: the links in the group get a soft underline.
+const TARGET_CSS = "position:absolute;border-radius:2px;background:rgba(255,196,0,.16);box-shadow:inset 0 -2px 0 #ffb000;";
+// Held Shift: labels almost vanish, to read what is under them.
+const PEEK_OPACITY = "0.12";
 
 const BADGE_CSS = "position:absolute;right:12px;bottom:12px;padding:3px 8px;border-radius:4px;font:bold 12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;"
   + "background:#191724;color:#e0def4;border:1px solid #524f67;";
@@ -115,7 +125,7 @@ export function pageTone(doc) {
 }
 
 // Moves labels right until none overlaps another. All labels have the same
-// size, so one measured label gives the size of every label.
+// size (one letter), so one measured label gives the size of every label.
 export function spreadLabels(spots, width, height, viewWidth) {
   const placed = [];
   for (const spot of spots) {
@@ -194,20 +204,27 @@ export function hintTargets(doc, kind) {
   return picked;
 }
 
-// Labels of the same length, none a prefix of another.
+// Labels, none a prefix of another, with as many one-letter labels as
+// possible. The first letters stay single; the last letters start groups.
+// 20 links with 16 letters: 15 single letters, then "oa" to "oj". Past
+// 16 × 16 links, groups hold groups.
 export function hintLabels(count, chars = HINT_CHARS) {
+  const k = chars.length;
   if (count <= 0) return [];
-  let length = 1;
-  while (chars.length ** length < count) length++;
-  const labels = [];
-  for (let i = 0; i < count; i++) {
-    let n = i;
-    let label = "";
-    for (let j = 0; j < length; j++) {
-      label = chars[n % chars.length] + label;
-      n = Math.floor(n / chars.length);
+  if (count <= k) return [...chars.slice(0, count)];
+  let groups = k;
+  for (let p = 1; p <= k; p++) {
+    if (k - p + p * k >= count) {
+      groups = p;
+      break;
     }
-    labels.push(label);
+  }
+  const singles = k - groups;
+  const labels = [...chars.slice(0, singles)];
+  const rest = count - singles;
+  for (let g = 0; g < groups; g++) {
+    const size = Math.floor(rest / groups) + (g < rest % groups ? 1 : 0);
+    for (const label of hintLabels(size, chars)) labels.push(chars[singles + g] + label);
   }
   return labels;
 }
@@ -397,14 +414,16 @@ export class PageKeys {
     const labels = hintLabels(targets.length);
     const layer = this.#layerFor();
     const tone = pageTone(this.#doc);
-    const items = targets.map(({ el }, i) => {
-      const node = layer.make("div", LABEL_CSS + LABEL_THEME[tone]);
-      node.textContent = labels[i];
+    const items = targets.map(({ el, rect }, i) => {
+      const node = layer.make("div", LABEL_CSS);
       layer.box.appendChild(node);
-      return { el, label: labels[i], node };
+      // A link that wraps: label its first line, not the box around both.
+      const first = el.getClientRects?.()[0] ?? rect;
+      return { el, label: labels[i], node, rect: first, target: null };
     });
+    items[0].node.textContent = "W";
     const size = items[0].node.getBoundingClientRect();
-    const spots = targets.map(({ rect }) => ({ left: Math.max(0, rect.left - 2), top: Math.max(0, rect.top - 2) }));
+    const spots = items.map(({ rect }) => ({ left: Math.max(0, rect.left - 2), top: Math.max(0, rect.top - size.height * 0.5) }));
     spreadLabels(spots, size.width, size.height, this.#doc.defaultView.innerWidth);
     items.forEach((item, i) => {
       item.node.style.left = `${spots[i].left}px`;
@@ -417,19 +436,36 @@ export class PageKeys {
 
   #renderHints() {
     const { items, typed, tone } = this.#hints;
-    const doc = this.#doc;
+    const layer = this.#layerFor();
     for (const item of items) {
       const match = item.label.startsWith(typed);
       item.node.style.display = match ? "" : "none";
-      if (!match) continue;
-      const done = doc.createElement("span");
-      done.style.cssText = LABEL_TYPED;
-      done.textContent = typed;
-      const next = doc.createElement("span");
-      if (typed) next.style.cssText = LABEL_NEXT[tone];
-      next.textContent = item.label.slice(typed.length);
-      item.node.replaceChildren(done, next);
+      if (match) {
+        const rest = item.label.slice(typed.length);
+        item.node.textContent = rest[0];
+        item.node.style.cssText = LABEL_CSS + LABEL_THEME[tone][rest.length > 1 ? "group" : "act"]
+          + `left:${item.node.style.left};top:${item.node.style.top};${this.#hints.peek ? `opacity:${PEEK_OPACITY};` : ""}`;
+      }
+      const showTarget = match && !!typed;
+      if (showTarget && !item.target) {
+        const { left, top, width, height } = item.rect;
+        item.target = layer.make("div", TARGET_CSS + `left:${left}px;top:${top}px;width:${width}px;height:${height}px;`);
+        layer.box.prepend(item.target);
+      }
+      if (item.target) item.target.style.display = showTarget ? "" : "none";
     }
+  }
+
+  // Shift down or up while hints show: see through the labels.
+  #peek(on) {
+    if (!this.#hints) return;
+    this.#hints.peek = on;
+    for (const item of this.#hints.items) item.node.style.opacity = on ? PEEK_OPACITY : "";
+  }
+
+  // Keyup while a mode is on (the child sends only Shift).
+  keyUp(event) {
+    if (this.#mode === "hints" && event.key === "Shift") this.#peek(false);
   }
 
   #hintKey(event) {
@@ -438,9 +474,12 @@ export class PageKeys {
       return false;
     }
     const hints = this.#hints;
-    if (event.key === "Escape") {
+    if (event.key === "Shift") {
+      this.#peek(true);
+    } else if (event.key === "Escape" && !hints.typed) {
       this.exit();
-    } else if (event.key === "Backspace") {
+    } else if (event.key === "Escape" || event.key === "Backspace") {
+      // Back out of a group.
       hints.typed = hints.typed.slice(0, -1);
       this.#renderHints();
     } else if (event.key.length === 1) {

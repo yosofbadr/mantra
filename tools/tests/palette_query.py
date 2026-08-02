@@ -83,7 +83,7 @@ try:
     st = search("qsgamma - qsbeta")
     rows = st["rows"]
     check("C split row listed", any("Split: QsGamma / QsBeta" in r for r in rows), rows)
-    check("C Split view section", "Split view" in st["secs"], st["secs"])
+    check("C no section titles", not st["secs"], st["secs"])
     idx = next(i for i, r in enumerate(rows) if "split |" in r)
     for _ in range(idx): act(DOWN)
     act(ENTER); time.sleep(1.5)
@@ -120,7 +120,7 @@ try:
 
     # F. Bookmark keyword with %s: user keyword, so the top hit.
     st = search("mqk hello world")
-    check("F quicklink is the top hit", "link | Mantra kw test: hello world" in first(st), first(st))
+    check("F quicklink is the top hit", 'link | Search Mantra kw test for "hello world"' in first(st), first(st))
     shot("b2q-link")
     act(ENTER); time.sleep(1.5)
     url = ex("return gBrowser.selectedTab.linkedBrowser.currentURI.spec")
@@ -129,9 +129,10 @@ try:
 
     # G. Keyword alone asks for the text.
     st = search("mqk")
-    check("G keyword alone asks for text", "type what to search for" in first(st), first(st))
+    check("G keyword alone offers the search", "link | Search Mantra kw test" in first(st), first(st))
     act(ENTER); time.sleep(0.5)
-    check("G Enter puts the keyword in the search", ex(state)["value"] == "mqk ", ex(state)["value"])
+    chip = ex("const c = document.querySelector('#zl-pal .zp-scope'); return c.hidden ? '' : c.textContent")
+    check("G Enter turns the keyword into a chip", chip == "Mantra kw test" and ex(state)["value"] == "", (chip, ex(state)["value"]))
 
     # H. {clipboard}.
     ex("const Sources = ChromeUtils.importESModule('chrome://sine/content/mantra/palette/sources.sys.mjs'); Sources.copy('from clip')")
@@ -145,9 +146,8 @@ try:
     # I. Engine alias without "@", and completion. Not run: it would search the web.
     st = search("ddg kittens")
     check("I engine alias row", any("Search DuckDuckGo for \"kittens\"" in r for r in st["rows"]), st["rows"])
-    check("I Quicklinks section", "Quicklinks" in st["secs"], st["secs"])
     st = search("wiki")
-    check("I completes a keyword", any("wikipedia" in r for r in st["rows"]), st["rows"])
+    check("I completes a keyword", "Search Wikipedia" in first(st), st["rows"])
 
     # J. Terminal theme screenshot.
     ex("mantra.run('mantra.theme')"); time.sleep(0.5)

@@ -70,7 +70,7 @@ try:
     st = search("exprobe")
     act("+" + META, "+" + SHIFT, "c", "-" + SHIFT, "-" + META); time.sleep(0.5)
     clip = ex(f"return {CLIP}")
-    listed = [r for r in st["rows"] if "| web" not in r]
+    listed = [r for r in st["rows"] if not r.lstrip(" >").startswith("web ")]
     check("B copies every result", "- [ExProbeA](data:text/html," in clip and "- [ExProbeB](data:text/html," in clip and clip.count("\n") + 1 == len(listed), clip)
     check("B toast counts them", toast().startswith(f"Copied {len(listed)} results"), (toast(), listed))
 
@@ -89,7 +89,8 @@ try:
     favs = [f["key"] for f in config()["favorites"]]
     check("D favorite saved", any(k.startswith("tab:data:text/html,<title>ExProbeB") for k in favs), favs)
     st = search("")
-    check("D Favorites section first", st["secs"][:1] == ["Favorites"] and "ExProbeB" in st["rows"][0], (st["secs"], st["rows"][:2]))
+    # The list has no section titles any more; the favorite is simply first.
+    check("D favorite listed first", st["rows"] and "ExProbeB" in st["rows"][0], (st["secs"], st["rows"][:2]))
     check("D favorite not repeated under Recent tabs", sum("ExProbeB" in r for r in st["rows"]) == 1, st["rows"])
     check("D star on the row", ex("return document.querySelector('#zl-pal .zp-row .zp-fav')?.textContent") == "★")
     shot("b2x-favorites")

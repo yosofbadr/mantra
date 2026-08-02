@@ -22,6 +22,8 @@
   const Config = ChromeUtils.importESModule(`${BASE}config.sys.mjs`);
   const Registry = ChromeUtils.importESModule(`${BASE}commands.sys.mjs`);
   const PaletteModule = ChromeUtils.importESModule(`${BASE}palette/palette.sys.mjs`);
+  const Query = ChromeUtils.importESModule(`${BASE}palette/query.sys.mjs`);
+  const Sources = ChromeUtils.importESModule(`${BASE}palette/sources.sys.mjs`);
   const Keys = ChromeUtils.importESModule(`${BASE}keys.sys.mjs`);
   const Move = ChromeUtils.importESModule(`${BASE}movement.sys.mjs`);
   const Store = ChromeUtils.importESModule(`${BASE}store.sys.mjs`);
@@ -254,8 +256,34 @@
   }
 
   async function loadEngines() {
-    engineChords = await Registry.engineCommands(window);
+    engineChords = await Registry.engineCommands(window, { withEngine: searchWith, thisSite: searchThisSite });
     buildTree();
+  }
+
+  // Site search: selected text on the page is searched at once, otherwise
+  // the palette opens with the engine as a chip.
+  async function searchWith(engine, site = null) {
+    const answer = await Page.request(gBrowser.selectedTab, { op: "selection" }).catch(() => null);
+    endChord();
+    clearSpace();
+    getPalette().searchWith(engine, { site, text: answer?.text ?? "" });
+  }
+
+  // The site's own engine if Firefox has one, else the default engine
+  // with "site:host" in front.
+  async function searchThisSite() {
+    let host = "";
+    try {
+      if (/^https?$/.test(gBrowser.currentURI.scheme)) host = gBrowser.currentURI.host;
+    } catch {}
+    if (!host) {
+      toast("No site to search here");
+      return;
+    }
+    const own = await Query.engineForHost(host);
+    const engine = own ?? (await Sources.defaultEngine());
+    if (!engine) return;
+    await searchWith(engine, own ? null : host.replace(/^www\./, ""));
   }
 
   // command.when: () => bool says whether it applies right now.
@@ -454,6 +482,16 @@
       chord.path.push(key);
       armMenu();
       return true;
+    }
+    // A command you press several times in a row (split resize): run it and
+    // stay in its group, so ⌘. w > > > keeps going. A pause ends the chord.
+    if (next.command.repeat) {
+      clearTimeout(chord.timer);
+      chord.shown = false;
+      hideMenu();
+      runCommand(next.command);
+      if (chord) chord.timer = setTimeout(endChord, REPEAT_MS);
+      return !!chord;
     }
     // While Space is held, run the command and go back to the top of the
     // chord, so you can keep pressing keys (␣ held, e e e) until you let go.
@@ -939,6 +977,8 @@
   // holding Space shows the menu. A tap on its own does
   // nothing here, because Space has no job when nothing is focused.
   const SPACE_HOLD_MIN_MS = 200;
+  // How long a repeat command (split resize) waits for the next key.
+  const REPEAT_MS = 1500;
   let spacePending = null; // { held, timer }
 
   function clearSpace() {

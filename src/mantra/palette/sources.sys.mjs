@@ -79,7 +79,7 @@ export function moveTab(win, tab, workspaceId) {
 
 // Shows `other` next to the selected tab in a split view. A tab from
 // another workspace moves into this one first.
-export function splitWithSelected(win, other) {
+export function splitWithSelected(win, other, layout = "vsep") {
   const current = win.gBrowser.selectedTab;
   if (!other || other === current) return "That is the tab you're on";
   if (current.hasAttribute("zen-essential") || other.hasAttribute("zen-essential")) {
@@ -88,7 +88,7 @@ export function splitWithSelected(win, other) {
   const zw = win.gZenWorkspaces;
   const active = zw?.activeWorkspace;
   if (zw && active && other.getAttribute("zen-workspace-id") !== active) moveTab(win, other, active);
-  win.gZenViewSplitter?.splitTabs([current, other], "vsep", 1);
+  win.gZenViewSplitter?.splitTabs([current, other], layout, 1);
   return null;
 }
 
@@ -177,9 +177,10 @@ function likePattern(word) {
 }
 
 // scope: null (both), "#" (history only) or "*" (bookmarks only).
-// Every word must appear in the title or the URL. Returns up to `limit`
-// rows: { url, title, visits, lastVisit (ms), frecency, bookmarked }.
-export async function searchPlaces(query, scope = null, limit = 30) {
+// host: only pages on this site (with or without "www."). Every word must
+// appear in the title or the URL. Returns up to `limit` rows:
+// { url, title, visits, lastVisit (ms), frecency, bookmarked }.
+export async function searchPlaces(query, scope = null, limit = 30, host = null) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
   // Sqlite.sys.mjs refuses LIKE with literal text, so every pattern is bound.
   const params = { limit, place: "place:%", js: "javascript:%", data: "data:%", ext: "moz-extension:%" };
@@ -190,6 +191,13 @@ export async function searchPlaces(query, scope = null, limit = 30) {
     "h.url NOT LIKE :data",
     "h.url NOT LIKE :ext",
   ];
+  if (host) {
+    // moz_places keeps the host reversed, with a dot at the end.
+    const rev = h => [...h].reverse().join("") + ".";
+    params.r1 = rev(host);
+    params.r2 = rev(`www.${host}`);
+    where.push("h.rev_host IN (:r1, :r2)");
+  }
   if (scope === "*") where.push("b.fk IS NOT NULL");
   else if (scope === "#") where.push("h.visit_count > 0");
   else where.push("(h.visit_count > 0 OR b.fk IS NOT NULL)");

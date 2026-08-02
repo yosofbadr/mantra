@@ -166,6 +166,8 @@ export class MantraChild extends JSWindowActorChild {
       case "revealText": return Page.revealText(doc, String(text ?? "").slice(0, 200), num(index));
       case "media": return Page.media(doc);
       case "mediaDo": return Page.mediaDo(doc, String(action), Number(value));
+      // Selected text, for site search. Not text selected inside a field.
+      case "selection": return { text: String(this.contentWindow?.getSelection() ?? "").trim().replace(/\s+/g, " ").slice(0, 300) };
       // Find next: was the selection where it was before the search?
       case "markSelection":
         this.#markedRange = this.#selectedRange();
@@ -317,6 +319,7 @@ export class MantraChild extends JSWindowActorChild {
 
   #onKeyUp(event) {
     if (!event.isTrusted) return;
+    if (event.key === "Shift" && this.#pageKeys.mode) this.#pageKeys.keyUp(event);
     if (this.#space?.held && event.key === " ") {
       // A tap. Give the page its Space, after spaceFollowMs if set. Even at 0
       // we wait for the next tick, so the replay isn't nested in this event.

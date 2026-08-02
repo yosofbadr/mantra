@@ -2,7 +2,8 @@
 
 Keyboard control for [Zen browser](https://zen-browser.app). Mantra adds a command palette and leader chords. You don't need to know vim to use it.
 
-- **Palette** (`⌘K`). One search over open tabs in every workspace, commands, Zen's own actions, workspaces, bookmarks, history, closed tabs, downloads, extensions and `about:` pages. If nothing matches, Enter opens the text as an address or a web search. A new tab (`⌘T` or the new tab button) opens the palette too, in place of Zen's search box.
+- **Palette** (`⌘K`). One search over open tabs in every workspace, commands, Zen's own actions, workspaces, bookmarks, history, closed tabs, downloads, extensions and `about:` pages. It opens as a bare search bar. Type, or press `↓` for recent items. Results come in one ranked list, one line per row, with the kind of each row in a quiet word on the right. If nothing matches, Enter opens the text as an address or a web search. A new tab (`⌘T` or the new tab button) opens the palette too, in place of Zen's search box.
+- **Site search** (`y cats`, `⌘. s y`). Search YouTube, GitHub, Reddit or any engine in Zen's search settings by its keyword. `⌘. s s` searches the site you're on.
 - **Chords** (`⌘.`, then letters). They work from anywhere, even while you type in a page. If you pause, a menu lists the next keys.
 - **Vim layer** (optional). Hold `Space` as the leader when you're not typing. A tap still reaches the page, so video play/pause keeps working. Normal-mode keys such as `H`, `L`, `x` and `m a` work outside text fields, and so do page keys: `j` `k` scrolling with counts, `f` link hints, `v` visual mode, `/` find and `]]` next page.
 - **Movement.** Harpoon (4 tabs per workspace, one key each), tab marks, a jump list across workspaces, and parent, child and sibling tabs by opener.
@@ -37,6 +38,16 @@ Downloads (`⌘. f d`), extensions (`⌘. f x`) and `about:` pages (`⌘. f p`) 
 | `12*(3+4)` | Calculator. Enter copies the result. `⌘↵` puts it in the search. |
 | `is:audio`, `ws:work`, `site:github.com`, `age:>3d`, `in:folder` | Filters. They combine with text, and `-` negates one (`-is:pinned`). |
 
+### Site search
+
+Mantra uses the search engines in Zen's settings (Settings > Search). An engine with a keyword is a site search. Type the keyword and a space, and the keyword turns into a chip: `y ` becomes **YouTube**. Rows under the chip are the search itself, then pages from that site in your history. Enter opens the search in a new tab. `Backspace` on empty text removes the chip.
+
+Typing part of the name works too: `you`, then `Tab` on the "Search YouTube" row sets the chip.
+
+From anywhere, `⌘. s` and the engine's keyword open the palette with the chip already set. If text is selected on the page, it searches that text at once. `⌘. s s` searches the current site: with the site's own engine if you have one (on youtube.com that is YouTube), else with the default engine and `site:`.
+
+Suggestions come only from local history. Mantra never asks a search engine for suggestions. `tools/add-engines.py` adds YouTube (`y`), GitHub (`h`), X (`x`) and Reddit (`r`) and sets Google's keyword to `g`. Adding an engine sends nothing, because its icon comes from the local favicon store.
+
 Each Quick Split part can be an open tab, a URL, a quicklink, a history page or a web search. The row shows what each part resolved to before you press Enter. Filters also accept `is:muted|unloaded|loaded|dup|pinned|essential|split|folder`.
 
 ### Keys
@@ -46,13 +57,15 @@ Each Quick Split part can be an open tab, a URL, a quicklink, a history page or 
 | `Enter` / `⌘↵` | Main action / second action |
 | `Ctrl+Enter` | Run and keep the palette open |
 | `⌘K` or `→` | Actions for the selected row |
-| `Tab`, `⇧`-click | Mark a row. With marks, Enter opens bulk actions. |
+| `↓` in the empty bar | Show recent items |
+| `Tab`, `⇧`-click | Mark a row. With marks, Enter opens bulk actions. On a site search row, `Tab` sets the chip instead. |
+| `⌘Y` | Show or hide the preview pane |
 | `⌘A` | Mark or clear every tab in the results |
 | `⌘⇧C` | Copy the results (or the marked tabs) as a Markdown list |
 | `⌘⇧⌫` | Delete the selected history entry |
 | `⌘Z` | Undo a tab change made since the palette opened |
 | `↑` `↓`, `Ctrl+N` `Ctrl+P` | Move |
-| `Esc` | Back one step. Clears the text, then the marks, then closes. |
+| `Esc` | Back one step. Clears the text, then the chip, then the marks, then closes. |
 
 The actions panel also has these for any row: add to favorites, reset its ranking, and copy all results. Commands also get "Assign keys…" and "Set alias…". Favorites show first when the search is empty. An alias is a short word that puts its command first. "Reset palette ranking" clears every usage count and keeps favorites, aliases and keys.
 
@@ -67,7 +80,7 @@ Bulk tab changes can be undone: close, move to workspace, folder changes, pin, m
 | `b` tabs | `d` close, `o` close others, `u` reopen, `c` duplicate, `p` pin, `m` mute, `a` media, `x` close duplicates, `s` sort, `g` group by site, `w` to workspace, `C` open in container, … |
 | `f` find | `f` everything, `t` tabs, `c` commands, `h` history, `b` bookmarks, `r` closed, `d` downloads, `x` extensions, `p` about: pages, `u` URL, `l` links on the page, `o` page outline, `g` text in open tabs, `a` tab playing sound |
 | `Tab` workspaces | `]` `[` next and previous, `1`–`9` by number, `n` new, `s` switch, `r` rename, `d` delete, … |
-| `w` split view | `v` vertical, `s` horizontal, `g` grid, `w` with a tab, `r` rotate, `f` flip, `=` even sizes, `d` off, … |
+| `w` split view | `v` side by side, `s` top and bottom, `g` grid, `>` `<` wider and narrower, `+` `-` taller and shorter, `=` even sizes, `r` rotate, `f` flip, `d` off, … |
 | `z` folders | `n` new, `a` add, `x` take out, `r` rename, `u` unpack, `d` delete, `w` to workspace, … |
 | `u` interface | `c` compact, `b` show or hide the sidebar, `s` sidebar side, `f` full screen, `T` Mantra theme, `v` vim layer, `o` open config, `r` reload config, … |
 | `y` copy | `y` URL, `m` Markdown link, `t` title, `h` site name, `a` a link on screen (hints) |
@@ -77,10 +90,13 @@ Bulk tab changes can be undone: close, move to workspace, folder changes, pin, m
 | `t` tidy | `t` overview, `d` close duplicates, `o` old tabs, `u` unload old tabs, `s` tabs by site, `m` tabs by memory, `x` stash tab, `X` stash workspace, `l` stashed lists |
 | `q` sessions | `s` save workspace, `l` sessions, `S` snapshots, `n` take a snapshot now |
 | `c` chains and rules | `r` record a chain (again to stop and save), `c` chains, `w` rule: this site opens in a workspace, `o` rule: this site opens in a container, `u` URL rules |
+| `s` site search | `s` this site, then one key per engine keyword (`y` YouTube, `h` GitHub, `g` Google, …) |
 | `m` quickmarks | `m` quickmarks, `+` save this tab as a quickmark, `*` save this workspace as a project, then `m` and the quickmark's key opens it |
 | single keys | `e` browse the sidebar, `Space` tabs, `:` commands, `` ` `` last tab, `.` repeat last command, `U` undo, `o` `i` back and forward in the jump list, `1`–`4` Harpoon slots |
 
 Sort (`b s`) and group by site (`b g`) show the new order or the folders first. Enter applies the change.
+
+Split view (`w v`, `w s`) splits the tabs you ⌘-clicked in the sidebar. With only the current tab, it asks which tab goes beside it. A grid (`w g`) needs 3 or 4 ⌘-clicked tabs. `w >` `w <` `w +` `w -` resize the current pane by 5%, like vim's `Ctrl-w`. They repeat without the leader: `⌘. w > > >` widens it three times, and a pause of 1.5 seconds ends it.
 
 `b D` closes the tab and goes to the last used tab. `b P` closes it and goes to the tab that opened it. `f k` lists every key.
 
@@ -124,12 +140,12 @@ Change them with `vimKeys` in the config.
 
 These need the vim layer for single keys. The same actions are under `⌘. p` and `⌘. y` without it.
 
-- **Hints.** `f` puts a letter label on every link, button and field on screen, in reading order. Type the label to click it. `F` and `gf` open links in a new or background tab, `ya` copies a link, `i` labels text fields only and focuses the field at once when there is only one. `Esc` cancels and `Backspace` takes back a letter. Labels are dark on light pages and yellow on dark pages, never overlap each other, and hide as soon as they stop matching what you typed. Labels are drawn in a layer the page's scripts can't see or change, and clicks are real mouse events, so the page's own handlers run.
+- **Hints.** `f` puts a small label just above the start of every link, button and field on screen, in reading order, so the label doesn't cover the link text. Most labels are one letter. When there are more targets than letters, a group of targets shares one letter (all of `oa` `ob` `oc` show as `o`, outlined). Type `o` and each one in the group shows its own second letter. Hold `Shift` to fade the labels and read what's under them. `F` and `gf` open links in a new or background tab, `ya` copies a link, `i` labels text fields only and focuses the field at once when there is only one. `Esc` or `Backspace` takes back a letter, and `Esc` with no letters typed cancels. Labels are dark on light pages and yellow on dark pages, never overlap each other, and hide as soon as they stop matching what you typed. Labels are drawn in a layer the page's scripts can't see or change, and clicks are real mouse events, so the page's own handlers run.
 - **Visual mode.** `v` selects from the selection, or from the first text on screen. Move with `h` `j` `k` `l`, `w` `b`, `0` `$`, `gg` `G`, swap ends with `o`, switch to line mode with `V`, and copy with `y`. A badge in the corner shows the mode.
 - **Pass-through.** `p` hands every key to the page until `Esc`, for sites with their own shortcuts. `Alt-i` hands over one key. `⌘.` and `⌘K` still work.
 - **Video speed.** `-` and `=` change the speed of the page's main video or audio in steps of 0.25 (0.25× to 4×). A toast shows the new speed.
 
-The chord menu lists every key, and the palette shows each command's chord.
+The chord menu lists every key, and the palette shows the chord of the selected command.
 
 ## Sidebar browse mode
 

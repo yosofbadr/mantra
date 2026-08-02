@@ -16,8 +16,8 @@ def act(*steps, release=True):
     a = []
     for s in steps:
         if isinstance(s, int): a.append({"type":"pause","duration":s})
-        elif s[0] == "+": a.append({"type":"keyDown","value":s[1:]})
-        elif s[0] == "-": a.append({"type":"keyUp","value":s[1:]})
+        elif len(s) > 1 and s[0] == "+": a.append({"type":"keyDown","value":s[1:]})
+        elif len(s) > 1 and s[0] == "-": a.append({"type":"keyUp","value":s[1:]})
         else: a += [{"type":"keyDown","value":s},{"type":"keyUp","value":s}]
     m.cmd("WebDriver:PerformActions", {"actions":[{"type":"key","id":"kb","actions":a}]})
     if release: m.cmd("WebDriver:ReleaseActions", {})
