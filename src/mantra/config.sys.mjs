@@ -58,6 +58,9 @@ export const DEFAULTS = Object.freeze({
   // "notify": a toast when a new tab shows a page that is already open in
   // another tab. "off": no toast.
   duplicates: "notify",
+  // What a new tab (⌘T, the new tab button) opens when Zen would show its
+  // own floating search: "mantra" (the palette) or "zen" (Zen's search).
+  newTab: "mantra",
   // Command chains: { "name": { "label": "…", "steps": [...] } } or
   // { "name": [...] }. A step is a command id, { "wait": ms } (up to
   // 10000) or { "open": "https://…", "where": "tab" | "current" |
@@ -204,6 +207,7 @@ function clean(raw) {
   if (Number.isInteger(raw.snapshots)) next.snapshots = Math.min(100, Math.max(0, raw.snapshots));
   if (Number.isFinite(raw.snapshotMinutes)) next.snapshotMinutes = Math.min(24 * 60, Math.max(5, raw.snapshotMinutes));
   if (raw.duplicates === "notify" || raw.duplicates === "off") next.duplicates = raw.duplicates;
+  if (raw.newTab === "mantra" || raw.newTab === "zen") next.newTab = raw.newTab;
   if (raw.chains && typeof raw.chains === "object" && !Array.isArray(raw.chains)) {
     for (const [name, value] of Object.entries(raw.chains)) {
       const chain = /^[\w-]{1,40}$/.test(name) ? cleanChain(value) : null;

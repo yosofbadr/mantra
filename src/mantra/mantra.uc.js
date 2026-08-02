@@ -306,6 +306,36 @@
     getPalette().open(scope);
   }
 
+  // A new tab (⌘T, the new tab button) opens the palette where Zen would
+  // open its floating search: no page given, not a clipboard paste, a plain
+  // new tab, and Zen's "replace new tab" setting on. Enter in the palette
+  // opens pages in a new tab, so nothing else changes. ⌘T again closes it.
+  // Split view's "add tab" asks Zen directly and keeps Zen's search.
+  let zenNewTab = null;
+  function hookNewTab() {
+    const ui = window.gZenUIManager;
+    if (typeof ui?.handleNewTab !== "function" || zenNewTab) return;
+    zenNewTab = ui.handleNewTab;
+    ui.handleNewTab = function (werePassedURL, searchClipboard, where, overridePreference, ...rest) {
+      const zenWouldSearch = !overridePreference && !werePassedURL && !searchClipboard && where === "tab"
+        && window.gZenVerticalTabsManager?._canReplaceNewTab !== false
+        && !document.documentElement.hasAttribute("zen-welcome-stage");
+      if (zenWouldSearch && Config.getConfig().newTab === "mantra") {
+        if (palette?.isOpen) palette.close();
+        else openPalette(null);
+        return true;
+      }
+      return zenNewTab.call(this, werePassedURL, searchClipboard, where, overridePreference, ...rest);
+    };
+  }
+  function unhookNewTab() {
+    const ui = window.gZenUIManager;
+    if (!zenNewTab || !ui) return;
+    if (Object.hasOwn(ui, "handleNewTab")) delete ui.handleNewTab;
+    if (ui.handleNewTab !== zenNewTab) ui.handleNewTab = zenNewTab;
+    zenNewTab = null;
+  }
+
   // Zen's own commands (the ones its URL bar lists after Tab), when
   // available in this Zen version.
   function zenActions() {
@@ -554,23 +584,27 @@
     #zl-menu .zl-hint { margin-inline-start: auto; }
 
     #zl-menu.zl-clean, #zl-toast.zl-clean {
-      font: 13px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-      background: light-dark(rgba(250, 250, 252, .98), rgba(30, 30, 36, .97));
-      color: light-dark(#1d1d22, #e8e8ec);
+      font: 14px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      background: light-dark(rgba(248, 248, 250, .94), rgba(26, 26, 31, .92));
+      backdrop-filter: blur(30px) saturate(1.5);
+      color: light-dark(#18181c, #ededf2);
       border: 1px solid light-dark(rgba(0, 0, 0, .12), rgba(255, 255, 255, .12));
-      border-radius: 12px; box-shadow: 0 20px 50px rgba(0, 0, 0, .35);
+      border-radius: 14px; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .5), 0 24px 60px rgba(0, 0, 0, .5);
     }
-    #zl-menu.zl-clean { padding: 12px 14px; }
-    #zl-menu.zl-clean .zl-head { gap: 6px; font-weight: 600; margin-bottom: 10px; }
-    #zl-menu.zl-clean .zl-hint { font-weight: 400; font-size: 12px; color: light-dark(#6b6b75, #85858f); }
-    #zl-menu.zl-clean .zl-grid { gap: 2px 18px; }
-    #zl-menu.zl-clean .zl-entry { gap: 8px; height: 26px; padding: 0 4px; border-radius: 6px; }
-    #zl-menu.zl-clean .zl-entry:hover { background: light-dark(rgba(0, 0, 0, .05), rgba(255, 255, 255, .06)); }
-    #zl-menu.zl-clean kbd { font: 500 12px/1 -apple-system, system-ui, sans-serif; display: inline-flex;
-      align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 5px;
-      box-sizing: border-box; border-radius: 5px; background: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .08));
-      border: 1px solid light-dark(rgba(0, 0, 0, .14), rgba(255, 255, 255, .14)); color: inherit; flex: none; }
-    #zl-menu.zl-clean .zl-group .zl-label { color: var(--zen-primary-color, #8aadf4); font-weight: 600; }
+    #zl-menu.zl-clean { padding: 14px 16px 12px; }
+    #zl-menu.zl-clean .zl-head { gap: 6px; font-weight: 600; margin-bottom: 10px; padding-bottom: 10px;
+      border-bottom: 1px solid light-dark(rgba(0, 0, 0, .09), rgba(255, 255, 255, .08)); }
+    #zl-menu.zl-clean .zl-hint { font-weight: 400; font-size: 12.5px; color: light-dark(#5c5c66, #a3a3ae); }
+    #zl-menu.zl-clean .zl-grid { gap: 2px 20px; }
+    #zl-menu.zl-clean .zl-entry { gap: 10px; height: 32px; padding: 0 6px; border-radius: 8px; }
+    #zl-menu.zl-clean .zl-entry:hover { background: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .07)); }
+    #zl-menu.zl-clean kbd { font: 600 12.5px/1 -apple-system, system-ui, sans-serif; display: inline-flex;
+      align-items: center; justify-content: center; min-width: 24px; height: 23px; padding: 0 6px;
+      box-sizing: border-box; border-radius: 6px; background: light-dark(rgba(0, 0, 0, .05), rgba(255, 255, 255, .08));
+      border: 1px solid light-dark(rgba(0, 0, 0, .13), rgba(255, 255, 255, .13)); border-bottom-width: 2px;
+      color: light-dark(#33333a, #e4e4ea); flex: none; }
+    #zl-menu.zl-clean .zl-group .zl-label { font-weight: 600;
+      color: light-dark(color-mix(in oklab, var(--zen-primary-color, #2f5bd3) 75%, #000), color-mix(in oklab, var(--zen-primary-color, #8aadf4) 40%, #fff)); }
     #zl-menu.zl-clean .zl-arrow { display: none; }
 
     #zl-menu.zl-terminal, #zl-toast.zl-terminal {
@@ -596,14 +630,14 @@
     #zl-menu.zl-terminal .zl-foot { margin-top: 8px; color: light-dark(#9699a8, #565f89); }
     #zl-menu.zl-clean .zl-foot { display: none; }
 
-    #zl-toast { left: 50%; bottom: 24px; transform: translateX(-50%); padding: 8px 12px; white-space: nowrap; }
+    #zl-toast { left: 50%; bottom: 24px; transform: translateX(-50%); padding: 10px 16px; white-space: nowrap; }
 
     /* Sidebar browse mode: highlight, selection, tabs to move, relative numbers. */
     #zl-browse { position: fixed; bottom: 12px; z-index: 2147482999; padding: 8px 10px; box-sizing: border-box;
       color-scheme: light dark; user-select: none; -moz-user-select: none; }
     #zl-browse[hidden] { display: none; }
-    #zl-browse.zl-clean { font: 12px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-      background: light-dark(rgba(250, 250, 252, .98), rgba(30, 30, 36, .97)); color: light-dark(#1d1d22, #e8e8ec);
+    #zl-browse.zl-clean { font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      background: light-dark(rgba(248, 248, 250, .96), rgba(26, 26, 31, .95)); color: light-dark(#18181c, #ededf2);
       border: 1px solid light-dark(rgba(0, 0, 0, .12), rgba(255, 255, 255, .12)); border-radius: 10px;
       box-shadow: 0 12px 30px rgba(0, 0, 0, .3); }
     #zl-browse.zl-terminal { font: 11.5px/1.45 "JetBrains Mono", "SF Mono", Menlo, monospace;
@@ -1065,6 +1099,7 @@
     scheduleSnapshots();
   });
   loadEngines().catch(error => console.error("[mantra] can't list search engines", error));
+  hookNewTab();
   root.addEventListener("keydown", onKeyDown, true);
   root.addEventListener("keyup", onKeyUp, true);
   window.addEventListener("mousedown", onMouseDown, true);
@@ -1088,6 +1123,7 @@
     endChord();
     browse?.leave({ focusPage: false });
     palette?.close({ restore: false });
+    unhookNewTab();
     root.removeEventListener("keydown", onKeyDown, true);
     root.removeEventListener("keyup", onKeyUp, true);
     clearSpace();

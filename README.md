@@ -2,7 +2,7 @@
 
 Keyboard control for [Zen browser](https://zen-browser.app). Mantra adds a command palette and leader chords. You don't need to know vim to use it.
 
-- **Palette** (`⌘K`). One search over open tabs in every workspace, commands, Zen's own actions, workspaces, bookmarks, history, closed tabs, downloads, extensions and `about:` pages. If nothing matches, Enter opens the text as an address or a web search.
+- **Palette** (`⌘K`). One search over open tabs in every workspace, commands, Zen's own actions, workspaces, bookmarks, history, closed tabs, downloads, extensions and `about:` pages. If nothing matches, Enter opens the text as an address or a web search. A new tab (`⌘T` or the new tab button) opens the palette too, in place of Zen's search box.
 - **Chords** (`⌘.`, then letters). They work from anywhere, even while you type in a page. If you pause, a menu lists the next keys.
 - **Vim layer** (optional). Hold `Space` as the leader when you're not typing. A tap still reaches the page, so video play/pause keeps working. Normal-mode keys such as `H`, `L`, `x` and `m a` work outside text fields, and so do page keys: `j` `k` scrolling with counts, `f` link hints, `v` visual mode, `/` find and `]]` next page.
 - **Movement.** Harpoon (4 tabs per workspace, one key each), tab marks, a jump list across workspaces, and parent, child and sibling tabs by opener.
@@ -217,6 +217,7 @@ Chains, quickmarks and URL rules live in `mantra.json`. The palette writes them 
 | `snapshots` | `10` | How many snapshots to keep. `0` turns them off. |
 | `snapshotMinutes` | `30` | Minutes between snapshots, 5 to 1440 |
 | `duplicates` | `"notify"` | `"notify"` or `"off"`: the toast when a new tab's page is already open |
+| `newTab` | `"mantra"` | What a new tab opens when Zen would show its search box: `"mantra"` (the palette) or `"zen"` (Zen's search) |
 | `chains` | `{}` | Command chains, see Automation. At most 50 steps each. |
 | `quickmarks` | `{}` | Quickmarks by key: an address, or `{ name, urls, open }` with at most 20 addresses |
 | `rules` | `[]` | URL rules: `{ match, workspace }` or `{ match, container }`, at most 100 |
