@@ -221,6 +221,11 @@ export async function searchPlaces(query, scope = null, limit = 30) {
   }));
 }
 
+// Removes every visit to url from history. A bookmark for it stays.
+export async function deleteHistory(url) {
+  await lazy.PlacesUtils.history.remove(url);
+}
+
 // Section: tab thumbnails
 
 // A small picture of a tab's page, drawn from memory. Only for tabs that

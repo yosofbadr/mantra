@@ -7,6 +7,7 @@ import * as Ops from "./ops.sys.mjs";
 import * as Sources from "./palette/sources.sys.mjs";
 import * as Browse from "./browse.sys.mjs";
 import * as Undo from "./undo.sys.mjs";
+import * as Usage from "./palette/usage.sys.mjs";
 
 // Chord prefix -> group name shown in the chord menu.
 export const GROUPS = Object.freeze({
@@ -282,6 +283,15 @@ export function buildCommands(win, helpers) {
     D("find.inPage", "Find in page", "Find", "cmd_find"),
     C("zen.commands", "Zen commands", "Find", () => helpers.openZenCommands()),
     C("repeat", "Repeat last command", "Other", () => helpers.repeat()),
+    C("palette.resetRanking", "Reset palette ranking", "Palette", () => ui.confirm({
+      crumb: "Reset palette ranking",
+      label: () => "Forget how often each row was picked",
+      detail: "Favorites, aliases and keys stay.",
+      run: () => {
+        Usage.clear();
+        toast("Palette ranking reset");
+      },
+    }), { flow: true }),
     // The label names the change it undoes. lead: it only ranks high when
     // the search starts with "undo", so "sort" finds Sort before "Undo: Sort".
     Object.defineProperty(C("mantra.undo", "", "Tabs", async () => {

@@ -76,6 +76,7 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
 .zl-clean .zp-row.cur { background: var(--zp-hover); }
 .zl-clean .zp-kind { display: none; }
 .zl-clean .zp-title { flex: 0 1 auto; max-width: 62%; }
+.zp-fav { flex: none; font-size: 11px; color: light-dark(#b15c00, #e0af68); margin-inline-end: 6px; }
 .zl-clean .zp-sub { color: var(--zp-dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
 .zl-clean .zp-acc { color: var(--zp-dim); font-size: 12px; }
 .zl-clean kbd { font: 500 12px/1 -apple-system, system-ui, sans-serif; display: inline-flex; align-items: center; justify-content: center;

@@ -68,6 +68,7 @@ class Palette {
   #restoreFocus = null;
   #openedAt = 0; // Cmd+Z only undoes changes made after this
   #busy = false; // undoing: reopened tabs take focus, keep the palette open
+  #favCache = null; // { src, set }: favorite keys, rebuilt when the config changes
   #quick = null; // { text, resolved }: what a Quick Split query names
   #quickTimer = 0;
   #tabIds = new WeakMap();
@@ -164,6 +165,21 @@ class Palette {
       if (!event.repeat) this.#undo();
       return true;
     }
+    // Ctrl+Enter runs the row (or action) and keeps the palette open.
+    if (key === "Enter" && ctrl) {
+      if (this.#actions) this.#runKeepOpen(this.#actions.item, this.#actionList()[this.#actions.cursor]);
+      else if (this.#current()) this.#runKeepOpen(this.#current(), this.#current().actions()[0]);
+      return true;
+    }
+    if (meta && event.shiftKey && key.toLowerCase() === "c" && view.root && !this.#actions) {
+      this.#copyResults();
+      return true;
+    }
+    if (meta && event.shiftKey && key === "Backspace" && !this.#actions) {
+      const item = this.#current();
+      if (item?.row?.visits && (item.kind === "hist" || item.kind === "book")) this.#deleteHistory(item.row.url);
+      return true;
+    }
     if (key === "Enter") {
       if (this.#actions) this.#runAction(this.#actionList()[this.#actions.cursor]);
       else if (this.#markedTabs().length && !meta) this.#openActions();
@@ -234,6 +250,23 @@ class Palette {
       this.#host.toast("Couldn't undo");
     }
     // Reopened tabs load and take focus a moment later.
+    setTimeout(() => {
+      this.#busy = false;
+      if (!this.isOpen) return;
+      this.refresh();
+      this.#el.input.focus();
+    }, 300);
+  }
+
+  #runKeepOpen(item, action) {
+    if (!action) return;
+    if (action.flow || action.keep) {
+      this.#exec(item, action);
+      return;
+    }
+    // Switching tabs or opening one moves focus out; keep the palette open.
+    this.#busy = true;
+    this.#exec(item, { ...action, keep: true });
     setTimeout(() => {
       this.#busy = false;
       if (!this.isOpen) return;
@@ -479,6 +512,7 @@ class Palette {
   #commandItems() {
     const out = [];
     const zenCommands = new Set();
+    const aliasOf = new Map(Object.entries(this.#host.config().aliases ?? {}).map(([alias, id]) => [id, alias]));
     for (const command of this.#host.commands()) {
       if (command.hidden || !this.#host.available(command)) continue;
       if (command.zen) zenCommands.add(command.zen);
@@ -490,6 +524,7 @@ class Palette {
         sub: command.group,
         glyph: GLYPHS[command.group] ?? "›",
         chord: this.#host.chordFor(command.id),
+        alias: aliasOf.get(command.id) ?? "",
         command,
         actions: () => [
           A("Run command", () => this.#host.runCommand(command), { hint: "↵", flow: !!command.flow }),
@@ -784,20 +819,24 @@ class Palette {
       return [{ title: SCOPES[scope].name, items: this.#placesFor("", scope).map(row => this.#placeItem(row)) }];
     }
     const current = win.gBrowser.selectedTab;
+    const commands = this.#commandItems();
+    const favorites = this.#favoriteItems(commands);
+    const shown = new Set(favorites.map(item => item.key));
     const recent = allTabs
       .filter(t => t.tab !== current)
       .sort((a, b) => (b.tab.lastAccessed || 0) - (a.tab.lastAccessed || 0))
-      .slice(0, 6)
-      .map(t => this.#tabItem(t));
-    const commands = this.#commandItems();
-    let suggested = commands.filter(c => Usage.count(c.usage) > 0).sort((a, b) => Usage.bonus(b.usage) - Usage.bonus(a.usage));
+      .map(t => this.#tabItem(t))
+      .filter(item => !shown.has(item.key))
+      .slice(0, 6);
+    let suggested = commands.filter(c => !shown.has(c.key) && Usage.count(c.usage) > 0).sort((a, b) => Usage.bonus(b.usage) - Usage.bonus(a.usage));
     if (suggested.length < 5) {
       for (const id of ["tab.reopen", "split.vertical", "copy.url", "ui.compact", "tab.duplicate"]) {
         const item = commands.find(c => c.key === `cmd:${id}`);
-        if (item && !suggested.includes(item)) suggested.push(item);
+        if (item && !shown.has(item.key) && !suggested.includes(item)) suggested.push(item);
       }
     }
     return [
+      { title: "Favorites", items: favorites },
       { title: "Recent tabs", items: recent },
       { title: "Suggested commands", items: suggested.slice(0, 5) },
     ];
@@ -815,6 +854,8 @@ class Palette {
     const want = kind => !scope || { "@": ["tab"], ">": ["cmd", "ws"], "#": ["hist", "book"], "*": ["book"], "<": ["closed"] }[scope].includes(kind);
     const scored = [];
     const openUrls = new Set();
+    const favs = this.#favKeys();
+    const fav = key => (key && favs.has(key) ? 8 : 0);
     if (want("tab")) {
       const current = win.gBrowser.selectedTab;
       for (const entry of Sources.tabs(win)) {
@@ -822,25 +863,31 @@ class Palette {
         openUrls.add(usageUrl(Sources.tabUrl(entry.tab)));
         const found = match(query, item.title, `${item.sub} ${item.acc}`);
         if (!found) continue;
-        const score = found.score + 8 + this.#recency(entry.tab) + Usage.bonus(item.usage) - (entry.tab === current ? 4 : 0);
+        const score = found.score + 8 + this.#recency(entry.tab) + Usage.bonus(item.usage) + fav(item.usage) - (entry.tab === current ? 4 : 0);
         scored.push({ group: "Tabs", score, item: { ...item, positions: found.positions } });
       }
     }
     if (want("cmd")) {
       const firstWord = query.trim().toLowerCase().split(/\s+/)[0];
+      const aliasId = this.#host.config().aliases?.[query.trim().toLowerCase()];
       for (const item of this.#commandItems()) {
-        const found = match(query, item.title, item.sub);
+        // Typing a command's alias puts it first.
+        if (aliasId && item.command?.id === aliasId) {
+          scored.push({ group: "Commands", score: 1000, item });
+          continue;
+        }
+        const found = match(query, item.title, `${item.sub} ${item.alias}`);
         // A command with a lead word ranks low unless the search starts with it.
         const lead = item.command?.lead;
         const demote = lead && !lead.startsWith(firstWord) ? 10 : 0;
-        if (found) scored.push({ group: "Commands", score: found.score + 5 + Usage.bonus(item.usage) - demote, item: { ...item, positions: found.positions } });
+        if (found) scored.push({ group: "Commands", score: found.score + 5 + Usage.bonus(item.usage) + fav(item.usage) - demote, item: { ...item, positions: found.positions } });
       }
     }
     if (want("ws")) {
       for (const ws of Sources.workspaces(win)) {
         const item = this.#workspaceItem(ws, { title: `Go to ${ws.name}` });
         const found = match(query, item.title, "workspace space");
-        if (found) scored.push({ group: "Workspaces", score: found.score + 4 + Usage.bonus(item.usage), item: { ...item, positions: found.positions } });
+        if (found) scored.push({ group: "Workspaces", score: found.score + 4 + Usage.bonus(item.usage) + fav(item.usage), item: { ...item, positions: found.positions } });
       }
     }
     if (want("closed")) {
@@ -868,7 +915,7 @@ class Palette {
         if (openUrls.has(usageUrl(row.url))) continue;
         const item = this.#placeItem(row);
         const found = match(query, item.title, row.url) ?? { score: 1, positions: [] };
-        const score = found.score + Math.log2(row.visits + 1) + (row.bookmarked ? 2 : 0) + Usage.bonus(item.usage);
+        const score = found.score + Math.log2(row.visits + 1) + (row.bookmarked ? 2 : 0) + Usage.bonus(item.usage) + fav(item.usage);
         scored.push({ group: row.bookmarked ? "Bookmarks" : "History", score, item: { ...item, positions: found.positions } });
       }
     }
@@ -981,12 +1028,14 @@ class Palette {
     else result = { sections: [{ title: null, items: view.items(view.query) }], empty: view.empty };
     result.sections = result.sections.filter(s => s.items.length);
     result.flat = result.sections.flatMap(s => s.items);
+    // view.key is set only when you move the cursor (keys or mouse). Until
+    // then the cursor stays on the top hit, also when history results come
+    // in a moment later and change what the top hit is.
     if (view.key) {
       const index = result.flat.findIndex(item => item.key === view.key);
       if (index >= 0) view.cursor = index;
     }
     view.cursor = Math.max(0, Math.min(view.cursor, result.flat.length - 1));
-    view.key = result.flat[view.cursor]?.key ?? null;
     this.#results = result;
     this.#schedulePlaces();
   }
@@ -1101,6 +1150,201 @@ class Palette {
     view.cursor = next;
     view.key = this.#results.flat[next].key;
     this.#renderCursor();
+  }
+
+  // Section: favorites, aliases, keys, history, copying
+
+  #favKeys() {
+    const favorites = this.#host.config().favorites ?? [];
+    if (this.#favCache?.src !== favorites) this.#favCache = { src: favorites, set: new Set(favorites.map(f => f.key)) };
+    return this.#favCache.set;
+  }
+
+  // Rows for the favorites, in the order they were added. A page that is
+  // open shows as its tab.
+  #favoriteItems(commands) {
+    const win = this.#win;
+    const tabs = Sources.tabs(win);
+    const items = [];
+    for (const fav of this.#host.config().favorites ?? []) {
+      let item = null;
+      if (fav.key.startsWith("cmd:")) item = commands.find(c => c.usage === fav.key);
+      else if (fav.key.startsWith("ws:")) {
+        const ws = Sources.workspaces(win).find(w => `ws:${w.id}` === fav.key);
+        if (ws) item = this.#workspaceItem(ws, { title: `Go to ${ws.name}` });
+      } else if (fav.key.startsWith("link:")) {
+        const hit = Query.matchLink(fav.key.slice(5));
+        if (hit) item = this.#linkItem(hit);
+      } else if (fav.url) {
+        const entry = tabs.find(t => usageUrl(Sources.tabUrl(t.tab)) === usageUrl(fav.url));
+        item = entry ? this.#tabItem(entry) : { ...this.#urlItem(fav.url), key: `fav:${fav.key}`, usage: fav.key, title: fav.title || fav.url };
+      }
+      if (item) items.push(item);
+    }
+    return items;
+  }
+
+  // Actions every row gets in the actions panel, after its own.
+  #extraActions(item) {
+    const out = [];
+    const command = item.kind === "cmd" ? item.command : null;
+    if (command) {
+      out.push(A("Assign keys…", () => this.#assignKeys(command), { keep: true }));
+      if (this.#host.chordsOf(command.id).length) out.push(A("Remove keys", () => this.#removeKeys(command), { keep: true }));
+      out.push(A(item.alias ? `Change alias "${item.alias}"…` : "Set alias…", () => this.#setAlias(command, item.alias), { keep: true }));
+      if (item.alias) out.push(A(`Remove alias "${item.alias}"`, () => this.#saveAlias(command, item.alias, null), { keep: true }));
+    }
+    if ((item.kind === "hist" || item.kind === "book") && item.row?.visits) {
+      out.push(A("Delete from history", () => this.#deleteHistory(item.row.url), { keep: true, danger: true, hint: "⌘⇧⌫" }));
+    }
+    if (item.usage) {
+      const isFav = this.#favKeys().has(item.usage);
+      out.push(A(isFav ? "Remove from favorites" : "Add to favorites", () => this.#toggleFavorite(item), { keep: true }));
+      if (Usage.count(item.usage)) {
+        out.push(A("Reset ranking", () => {
+          Usage.forget(item.usage);
+          this.#host.toast("This row ranks like a new one again");
+        }, { keep: true }));
+      }
+    }
+    if (this.#results.flat.length > 1) out.push(A("Copy all results", () => this.#copyResults(), { keep: true, hint: "⌘⇧C" }));
+    return out;
+  }
+
+  async #toggleFavorite(item) {
+    const favorites = [...(this.#host.config().favorites ?? [])];
+    const at = favorites.findIndex(f => f.key === item.usage);
+    if (at >= 0) favorites.splice(at, 1);
+    else favorites.push({ key: item.usage, title: item.title, url: this.#itemUrl(item) });
+    try {
+      await this.#host.setConfigValue("favorites", favorites);
+      this.#host.toast(at >= 0 ? "Removed from favorites" : "Added to favorites");
+    } catch (error) {
+      this.#host.toast(error?.toast ? error.message : "Couldn't save favorites");
+    }
+    this.refresh();
+  }
+
+  #itemUrl(item) {
+    return item.url || item.row?.url || (item.tab ? Sources.tabUrl(item.tab) : "") || item.pv?.url || "";
+  }
+
+  // Marked tabs, or every row in the list, as a Markdown list.
+  #copyResults() {
+    const marked = this.#markedTabs();
+    const skip = new Set(["opt", "web", "calc", "split", "glance", "do"]);
+    const rows = marked.length
+      ? marked.map(tab => ({ title: tab.label, url: Sources.tabUrl(tab) }))
+      : this.#results.flat.filter(item => !skip.has(item.kind)).map(item => ({ title: item.title, url: this.#itemUrl(item) }));
+    if (!rows.length) {
+      this.#host.toast("Nothing to copy");
+      return;
+    }
+    const esc = text => String(text).replace(/[[\]]/g, "\\$&");
+    Sources.copy(rows.map(r => (r.url ? `- [${esc(r.title || r.url)}](${r.url})` : `- ${r.title}`)).join("\n"));
+    this.#host.toast(`Copied ${rows.length} ${rows.length === 1 ? "result" : "results"}`);
+  }
+
+  async #deleteHistory(url) {
+    try {
+      await Sources.deleteHistory(url);
+      this.#host.toast("Deleted from history");
+    } catch (error) {
+      console.error("[mantra] can't delete from history", error);
+      this.#host.toast("Couldn't delete from history");
+    }
+    this.#places = null;
+    this.#render();
+  }
+
+  // Keys after the leader, as typed ("b x", "Space g") -> ["b", "x"].
+  #chordParts(text) {
+    const parts = text.trim().split(/\s+/).filter(Boolean).map(k => (k.toLowerCase() === "space" ? " " : k));
+    if (!parts.length || parts.length > 4 || parts.some(k => k.length !== 1)) return null;
+    return parts;
+  }
+
+  #assignKeys(command) {
+    const lead = this.#host.leaderLabel();
+    const check = text => {
+      const parts = this.#chordParts(text);
+      if (!parts) return { error: "Type single keys with spaces between, like b x" };
+      return { parts, ...this.#host.chordClash(parts) };
+    };
+    this.step({
+      type: "ask",
+      crumb: `Keys for ${command.label}`,
+      placeholder: "Keys after the leader, like b x",
+      hint: `Type the keys that follow ${lead}, with spaces between`,
+      label: text => {
+        const c = check(text);
+        if (c.error) return `Can't use: ${c.error}`;
+        const replaces = c.replaces && c.id !== command.id ? ` (replaces ${c.replaces})` : "";
+        return `${lead} ${text.trim()} runs ${command.label}${replaces}`;
+      },
+      submit: async text => {
+        const c = check(text);
+        if (c.error) {
+          this.#host.toast(`Can't use: ${c.error}`);
+          return;
+        }
+        const chord = c.parts.map(k => (k === " " ? "Space" : k)).join(" ");
+        await this.#saveConfig(() => this.#host.setConfigEntry("keys", chord, command.id), `${lead} ${chord} runs ${command.label}`);
+      },
+    });
+  }
+
+  async #removeKeys(command) {
+    const config = this.#host.config();
+    await this.#saveConfig(async () => {
+      for (const chord of this.#host.chordsOf(command.id)) {
+        if (config.keys?.[chord] === command.id) await this.#host.setConfigEntry("keys", chord, undefined);
+      }
+      // What is left comes from the defaults: turn those off.
+      for (const chord of this.#host.chordsOf(command.id)) await this.#host.setConfigEntry("keys", chord, null);
+    }, `${command.label} has no keys now`);
+    this.refresh();
+  }
+
+  #setAlias(command, current) {
+    const aliases = this.#host.config().aliases ?? {};
+    const commands = this.#host.commands();
+    this.step({
+      type: "ask",
+      value: current ?? "",
+      crumb: `Alias for ${command.label}`,
+      placeholder: "A short word, like co",
+      hint: "Type a short word. Typing it in the palette puts this command first.",
+      label: text => {
+        const word = text.trim().toLowerCase();
+        if (/\s/.test(word)) return "Can't use: one word, no spaces";
+        const owner = aliases[word] && aliases[word] !== command.id ? commands.find(c => c.id === aliases[word]) : null;
+        return `"${word}" runs ${command.label}${owner ? ` (takes it from ${owner.label})` : ""}`;
+      },
+      submit: text => this.#saveAlias(command, current, text.trim().toLowerCase()),
+    });
+  }
+
+  async #saveAlias(command, old, word) {
+    if (word && /\s/.test(word)) {
+      this.#host.toast("Can't use: one word, no spaces");
+      return;
+    }
+    await this.#saveConfig(async () => {
+      if (old && old !== word) await this.#host.setConfigEntry("aliases", old, undefined);
+      if (word) await this.#host.setConfigEntry("aliases", word, command.id);
+    }, word ? `"${word}" runs ${command.label}` : `Removed the alias for ${command.label}`);
+    this.refresh();
+  }
+
+  async #saveConfig(write, done) {
+    try {
+      await write();
+      this.#host.toast(done);
+    } catch (error) {
+      console.error("[mantra] can't save the config", error);
+      this.#host.toast(error?.toast ? error.message : "Couldn't save the config");
+    }
   }
 
   // Section: marks and bulk actions
@@ -1247,7 +1491,8 @@ class Palette {
     const marked = this.#markedTabs();
     const item = marked.length ? this.#bulkItem(marked) : this.#current();
     if (!item) return;
-    this.#actions = { item, list: item.actions(), query: "", cursor: 0 };
+    const extra = marked.length || !this.#view().root ? [] : this.#extraActions(item);
+    this.#actions = { item, list: [...item.actions(), ...extra], query: "", cursor: 0 };
     this.#el.actsInput.value = "";
     this.#renderActions();
     this.#el.actsInput.focus();
@@ -1432,7 +1677,8 @@ class Palette {
       if (this.#view().marked.has(item.key)) row.classList.add("marked");
     }
     row.append(kind, this.#icon(item, "zp-icon"), this.#marked(item.title, item.positions, "zp-title"));
-    if (item.sub) row.appendChild(this.#make("span", "zp-sub", item.sub));
+    if (item.usage && this.#favKeys().has(item.usage)) row.appendChild(this.#make("span", "zp-fav", "★"));
+    if (item.sub) row.appendChild(this.#make("span", "zp-sub", item.alias ? `${item.sub} · ${item.alias}` : item.sub));
     const acc = this.#make("span", "zp-acc");
     if (item.chord) {
       for (const part of item.chord) acc.appendChild(this.#make("kbd", "", part));
@@ -1633,6 +1879,7 @@ class Palette {
       }
       const used = Usage.count(item.usage);
       add("Used here", used ? `${used} time${used === 1 ? "" : "s"}` : "not yet");
+      add("Alias", item.alias);
       add("Id", item.command?.id ?? item.key.replace(/^zen:/, ""));
     } else if (item.kind === "ws" && item.ws) {
       pv.append(this.#icon(item, "zp-bigicon"), m("div", "zp-pv-title", item.ws.name));

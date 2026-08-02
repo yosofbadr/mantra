@@ -67,3 +67,18 @@ async function save() {
     console.error("[mantra] can't write usage file", error);
   }
 }
+
+// Forgets one row's picks, so it ranks like a new row.
+export function forget(key) {
+  if (!(key in data)) return;
+  delete data[key];
+  clearTimeout(timer);
+  timer = setTimeout(save, WRITE_DELAY_MS);
+}
+
+// Forgets every pick.
+export function clear() {
+  data = {};
+  clearTimeout(timer);
+  timer = setTimeout(save, WRITE_DELAY_MS);
+}

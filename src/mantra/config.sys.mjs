@@ -35,9 +35,17 @@ export const DEFAULTS = Object.freeze({
   menuDelay: 400,
   // Extra or changed chords: { "b x": "tab.close" }. null removes a default.
   keys: {},
+  // Palette aliases: { "co": "tab.closeOthers" }. Typing the alias puts the
+  // command first.
+  aliases: {},
+  // Palette favorites, listed first when the search is empty and ranked
+  // higher: [{ key: "cmd:tab.close", title: "Close tab", url: "" }].
+  favorites: [],
 });
 
-let config = { ...DEFAULTS, keys: {} };
+const MAX_FAVORITES = 50;
+
+let config = { ...DEFAULTS, keys: {}, aliases: {}, favorites: [] };
 let loaded = null;
 
 function filePath() {
@@ -75,7 +83,7 @@ export function parseShortcut(text) {
 }
 
 function clean(raw) {
-  const next = { ...DEFAULTS, keys: {} };
+  const next = { ...DEFAULTS, keys: {}, aliases: {}, favorites: [] };
   if (!raw || typeof raw !== "object") return next;
   if (typeof raw.vim === "boolean") next.vim = raw.vim;
   if (raw.space === "dual" || raw.space === "leader") next.space = raw.space;
@@ -89,6 +97,18 @@ function clean(raw) {
       if (typeof chord !== "string" || !chord.trim()) continue;
       if (id === null || typeof id === "string") next.keys[chord.trim().replace(/\s+/g, " ")] = id;
     }
+  }
+  if (raw.aliases && typeof raw.aliases === "object") {
+    for (const [alias, id] of Object.entries(raw.aliases)) {
+      const word = typeof alias === "string" ? alias.trim().toLowerCase() : "";
+      if (word && !/\s/.test(word) && typeof id === "string") next.aliases[word] = id;
+    }
+  }
+  if (Array.isArray(raw.favorites)) {
+    next.favorites = raw.favorites
+      .filter(f => f && typeof f.key === "string" && f.key)
+      .slice(0, MAX_FAVORITES)
+      .map(f => ({ key: f.key, title: typeof f.title === "string" ? f.title : f.key, url: typeof f.url === "string" ? f.url : "" }));
   }
   return next;
 }
@@ -131,14 +151,35 @@ export function getConfig() {
 
 // Changes one top-level value and writes the whole file back.
 export async function setConfigValue(name, value) {
+  await editConfig(raw => {
+    raw[name] = value;
+  }, name);
+}
+
+// Sets one entry of a map value ("keys", "aliases"). undefined removes it;
+// null in "keys" removes a default chord.
+export async function setConfigEntry(name, key, value) {
+  await editConfig(raw => {
+    const map = raw[name] && typeof raw[name] === "object" && !Array.isArray(raw[name]) ? raw[name] : {};
+    if (value === undefined) delete map[key];
+    else map[key] = value;
+    raw[name] = map;
+  }, name);
+}
+
+async function editConfig(change, name) {
   if (!Object.hasOwn(DEFAULTS, name)) return;
   let raw = {};
   try {
     raw = await IOUtils.readJSON(filePath());
-  } catch {
-    raw = {};
+  } catch (error) {
+    // A file with a mistake in it is left alone, so nothing in it is lost.
+    if (error?.name !== "NotFoundError") {
+      throw Object.assign(new Error(`Fix ${FILE_NAME} first: it isn't valid JSON`), { toast: true });
+    }
   }
-  raw[name] = value;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) raw = {};
+  change(raw);
   await IOUtils.writeUTF8(filePath(), JSON.stringify(raw, null, 2) + "\n", { tmpPath: filePath() + ".tmp" });
   await loadConfig();
 }

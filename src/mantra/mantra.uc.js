@@ -130,16 +130,38 @@
   let tree = { label: "Leader", children: new Map() };
   let chordsById = new Map(); // command id -> shortest chord, as keys
 
-  function buildTree() {
-    commands = new Map(Registry.buildCommands(window, helpers).map(c => [c.id, c]));
-    for (const { command } of engineChords) commands.set(command.id, command);
-
+  // Every chord -> command id: defaults, search engines, then the config.
+  function currentKeys() {
     const keys = { ...Registry.DEFAULT_KEYS };
     for (const { chord, command } of engineChords) keys[chord] = command.id;
     for (const [chord, id] of Object.entries(Config.getConfig().keys)) {
       if (id === null) delete keys[chord];
       else keys[chord] = id;
     }
+    return keys;
+  }
+
+  // What a new chord would clash with. parts: keys after the leader.
+  // Returns { error } when it can't be used, { replaces: label } when it
+  // takes over a command's chord, or {}.
+  function chordClash(parts) {
+    let node = tree;
+    for (let i = 0; i < parts.length; i++) {
+      const next = node.children?.get(parts[i]);
+      if (!next) return {};
+      const last = i === parts.length - 1;
+      if (next.command && !last) return { error: `${parts.slice(0, i + 1).join(" ")} already runs ${next.command.label}` };
+      if (last) return next.children ? { error: `${parts.join(" ")} opens a group of chords` } : { replaces: next.command.label, id: next.command.id };
+      node = next;
+    }
+    return {};
+  }
+
+  function buildTree() {
+    commands = new Map(Registry.buildCommands(window, helpers).map(c => [c.id, c]));
+    for (const { command } of engineChords) commands.set(command.id, command);
+
+    const keys = currentKeys();
 
     const root = { label: "Leader", children: new Map() };
     const byId = new Map();
@@ -198,10 +220,15 @@
     // command that loads its list first.
     try {
       const result = command.run();
-      return result?.catch ? result.catch(error => console.error("[mantra] command failed", command.id, error)) : result;
+      return result?.catch ? result.catch(error => commandFailed(command, error)) : result;
     } catch (error) {
-      console.error("[mantra] command failed", command.id, error);
+      commandFailed(command, error);
     }
+  }
+
+  function commandFailed(command, error) {
+    console.error("[mantra] command failed", command.id, error);
+    if (error?.toast) toast(error.message);
   }
 
   // Section: palette
@@ -253,6 +280,13 @@
       else doCommand(action.command);
     },
     toast: text => toast(text),
+    config: () => Config.getConfig(),
+    setConfigEntry: (name, key, value) => Config.setConfigEntry(name, key, value),
+    setConfigValue: (name, value) => Config.setConfigValue(name, value),
+    chordClash,
+    // Every chord for a command, as written in the config ("b x").
+    chordsOf: id => Object.entries(currentKeys()).filter(([, v]) => v === id).map(([chord]) => chord),
+    leaderLabel: () => (Config.getConfig().vim ? "␣" : leaderLabel("leader")),
     isPaletteShortcut: event => matchesShortcut(event, Config.getConfig().palette),
   };
 
