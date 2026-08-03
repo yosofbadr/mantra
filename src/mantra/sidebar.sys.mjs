@@ -79,8 +79,14 @@ export class BrowseMode {
   #frame = 0;
   #observer = null;
   #listeners = null;
+  #preview = null; // the card beside the highlighted tab
+  #previewTimer = 0;
+  #previewToken = 0;
+  #previewRow = null; // the row the card shows
+  #thumbs = new WeakMap(); // tab -> { bitmap, at }
 
-  // host: { toast(text), run(id), openActions(tabs), keysFor(id), numbers() }
+  // host: { toast(text), run(id), openActions(tabs), keysFor(id), numbers(),
+  //         preview(), togglePreview() }
   constructor(win, host) {
     this.#win = win;
     this.#doc = win.document;
@@ -133,6 +139,7 @@ export class BrowseMode {
     this.#at = null;
     this.#doc.documentElement.removeAttribute("mantra-browse");
     if (this.#hud) this.#hud.hidden = true;
+    this.#hidePreview();
     if (this.#showedSidebar) {
       this.#showedSidebar.removeAttribute("zen-user-show");
       this.#showedSidebar = null;
@@ -323,6 +330,7 @@ export class BrowseMode {
     this.#numbered = numbered;
     this.#scrollTo(this.#at);
     this.#drawHud();
+    this.#schedulePreview();
   }
 
   // Only writes when the value changes: every write restyles the tab.
@@ -361,8 +369,8 @@ export class BrowseMode {
     const hints = this.#help
       ? ["j k move, 4j moves 4", "gg G first and last", "↵ open", "l open folder or show tab", "h close folder or go to it",
         "H L workspace", "v select, J K select while moving", "x close", "y p P move tabs", "a actions",
-        "u undo", "m ' marks", "zM zR close or open all folders", "/ search tabs", "Esc back"]
-      : ["j k move", "↵ open", "v select", "x close", "y p move", "a actions", "? keys", "Esc back"];
+        "u undo", "m ' marks", "zM zR close or open all folders", "/ search tabs", "⇥ preview", "Esc back"]
+      : ["j k move", "↵ open", "v select", "x close", "y p move", "a actions", "⇥ preview", "? keys", "Esc back"];
     hud.textContent = "";
     const head = this.#doc.createElementNS(HTML, "div");
     head.className = "zl-browse-head";
@@ -379,7 +387,7 @@ export class BrowseMode {
     this.#placeHud();
     hud.hidden = false;
     // The sidebar may still be sliding in when browse mode starts.
-    clearTimeout(this.#hudTimer);
+    this.#win.clearTimeout(this.#hudTimer);
     this.#hudTimer = this.#doc.defaultView.setTimeout(() => this.#placeHud(), 350);
   }
 
@@ -392,6 +400,109 @@ export class BrowseMode {
     const fits = rect && rect.width >= 160;
     hud.style.width = `${fits ? Math.min(320, rect.width) : 220}px`;
     hud.style.left = `${fits ? Math.max(0, rect.left) : 8}px`;
+    // The preview follows the sidebar too.
+    if (this.#preview?.hidden === false && live(this.#previewRow)) this.#placePreview(this.#previewRow);
+  }
+
+  // Section: preview
+
+  // Waits for the highlight to settle, so holding j doesn't draw every row.
+  #schedulePreview() {
+    const win = this.#win;
+    win.clearTimeout(this.#previewTimer);
+    if (!this.#active || !(this.#host.preview?.() ?? true) || !this.#at) {
+      this.#hidePreview();
+      return;
+    }
+    this.#doc.documentElement.setAttribute("mantra-browse-preview", "");
+    // Same row (a redraw for another reason): only follow it if it moved.
+    if (this.#at === this.#previewRow && this.#preview?.hidden === false) {
+      this.#placePreview(this.#at);
+      return;
+    }
+    this.#previewTimer = win.setTimeout(() => this.#drawPreview(), this.#preview?.hidden === false ? 60 : 0);
+  }
+
+  #hidePreview() {
+    this.#win.clearTimeout(this.#previewTimer);
+    this.#previewToken++;
+    this.#previewRow = null;
+    this.#doc.documentElement.removeAttribute("mantra-browse-preview");
+    if (this.#preview) this.#preview.hidden = true;
+  }
+
+  async #drawPreview() {
+    const row = this.#at;
+    if (!this.#active || !live(row)) return;
+    const make = (tag, cls, text) => {
+      const node = this.#doc.createElementNS(HTML, tag);
+      if (cls) node.className = cls;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
+    if (!this.#preview) {
+      this.#preview = make("div");
+      this.#preview.id = "zl-browse-preview";
+      this.#doc.documentElement.appendChild(this.#preview);
+    }
+    const card = this.#preview;
+    const token = ++this.#previewToken;
+    card.className = `zl-${this.#host.theme()}`;
+    const parts = [];
+    if (isFolder(row)) {
+      const tabs = Ops.folderTabs(row);
+      parts.push(make("div", "zl-bp-title", row.label || "Folder"), make("div", "zl-bp-sub", `Folder · ${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"}`));
+      const list = make("ul", "zl-bp-list");
+      for (const tab of tabs.slice(0, 8)) list.append(make("li", "", tab.label));
+      if (tabs.length > 8) list.append(make("li", "", `and ${tabs.length - 8} more`));
+      parts.push(list);
+    } else {
+      const url = Sources.tabUrl(row);
+      parts.push(make("div", "zl-bp-title", row.label || url), make("div", "zl-bp-sub", Sources.siteOf(url) || url));
+      const thumb = make("div", "zl-bp-thumb");
+      parts.push(thumb);
+      const bitmap = await this.#thumb(row);
+      if (token !== this.#previewToken || !this.#active) return;
+      if (bitmap) {
+        const canvas = make("canvas");
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        canvas.getContext("2d").drawImage(bitmap, 0, 0);
+        thumb.append(canvas);
+      } else {
+        thumb.append(make("span", "zl-bp-none", row.hasAttribute("pending") ? "Not loaded" : "No preview"));
+      }
+    }
+    card.replaceChildren(...parts);
+    card.hidden = false;
+    this.#previewRow = row;
+    this.#placePreview(row);
+  }
+
+  async #thumb(tab) {
+    const cached = this.#thumbs.get(tab);
+    if (cached && Date.now() - cached.at < 5000) return cached.bitmap;
+    const bitmap = await Sources.snapshot(tab, 320);
+    if (bitmap) this.#thumbs.set(tab, { bitmap, at: Date.now() });
+    return bitmap;
+  }
+
+  // Beside the sidebar, on the page side, level with the row.
+  #placePreview(row) {
+    const card = this.#preview;
+    const win = this.#win;
+    const list = this.#doc.getElementById("tabbrowser-tabs") ?? this.#doc.getElementById("navigator-toolbox");
+    const side = list?.getBoundingClientRect();
+    const box = (isTab(row) ? row : numberBox(row) ?? row).getBoundingClientRect();
+    const width = card.offsetWidth || 320;
+    const height = card.offsetHeight || 200;
+    const right = Services.prefs.getBoolPref("zen.tabs.vertical.right-side", false);
+    let left = right ? (side?.left ?? win.innerWidth) - width - 10 : (side?.right ?? 0) + 10;
+    left = Math.max(8, Math.min(left, win.innerWidth - width - 8));
+    let top = box.top + box.height / 2 - height / 2;
+    top = Math.max(8, Math.min(top, win.innerHeight - height - 8));
+    card.style.left = `${Math.round(left)}px`;
+    card.style.top = `${Math.round(top)}px`;
   }
 
   // Section: keys
@@ -451,6 +562,7 @@ export class BrowseMode {
       case "u": this.#host.run("mantra.undo"); break;
       case "/": this.leave({ focusPage: false }); this.#host.run("find.tabs"); return true;
       case "?": this.#help = !this.#help; break;
+      case "<Tab>": this.#host.togglePreview?.(); return true;
       case "<Esc>": this.#escape(); return true;
       // Ctrl and the key that points away from the sidebar: back to the page.
       case "<C-l>": if (!side) this.leave({ focusPage: true }); return true;

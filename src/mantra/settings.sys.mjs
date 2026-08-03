@@ -33,6 +33,8 @@ const ROWS = [
     about: "The look of the palette, the chord menu and these cards." },
   { name: "tabNumbers", label: "Tab numbers", choices: ON_OFF,
     about: "Relative numbers beside the tabs in sidebar browse mode, for counts like 4j." },
+  { name: "browsePreview", label: "Browse preview", choices: ON_OFF,
+    about: "A picture of the highlighted tab beside the sidebar in browse mode. Tab turns it on or off there." },
   { section: "Tabs" },
   { name: "newTab", label: "New tab opens", choices: [["mantra", "Mantra palette"], ["zen", "Zen search"]],
     about: "What ⌘T and the new tab button show." },

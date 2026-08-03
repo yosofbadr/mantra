@@ -122,6 +122,8 @@ class Palette {
       this.#openedAt = Date.now();
     }
     this.#views = [first ? { query: "", cursor: 0, key: null, ...first } : { root: true, scope, engine, query: "", cursor: 0, key: null, marked: new Map() }];
+    // The tab list starts on the tab you're on, like the sidebar.
+    if (!first && scope === "@") this.#views[0].key = `tab:${this.#tabId(this.#win.gBrowser.selectedTab)}`;
     this.#actions = null;
     this.#places = null;
     this.#el.root.className = `zl-${this.#host.theme()}`;
@@ -540,7 +542,8 @@ class Palette {
     const win = this.#win;
     const url = Sources.tabUrl(tab);
     const current = tab === win.gBrowser.selectedTab;
-    const place = essential ? "Essentials" : ws?.name ?? "";
+    const folder = tab.group?.isZenFolder ? tab.group.label : "";
+    const place = [essential ? "Essentials" : ws?.name ?? "", folder].filter(Boolean).join(" › ");
     return {
       key: `tab:${this.#tabId(tab)}`,
       usage: `tab:${usageUrl(url)}`,

@@ -35,6 +35,9 @@ export const DEFAULTS = Object.freeze({
   // Relative numbers beside the sidebar rows in browse mode, for counts
   // like 4j. false hides them.
   tabNumbers: true,
+  // A preview card beside the highlighted tab in browse mode. Tab turns it
+  // on or off there.
+  browsePreview: true,
   // Milliseconds to wait after a key before the chord menu appears. Also how
   // long you hold Space before the menu appears (at least 200).
   menuDelay: 400,
@@ -183,6 +186,7 @@ function clean(raw) {
   if (raw.palette === "" || parseShortcut(raw.palette)) next.palette = raw.palette;
   if (raw.theme === "clean" || raw.theme === "terminal") next.theme = raw.theme;
   if (typeof raw.tabNumbers === "boolean") next.tabNumbers = raw.tabNumbers;
+  if (typeof raw.browsePreview === "boolean") next.browsePreview = raw.browsePreview;
   if (Number.isFinite(raw.menuDelay)) next.menuDelay = Math.min(3000, Math.max(0, raw.menuDelay));
   if (raw.keys && typeof raw.keys === "object") {
     for (const [chord, id] of Object.entries(raw.keys)) {

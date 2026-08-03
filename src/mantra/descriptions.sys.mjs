@@ -5,7 +5,7 @@
 export const DESCRIPTIONS = {
   // Find
   "find.all": "Opens the palette to search tabs, commands, bookmarks and history together.",
-  "find.tabs": "Opens the palette searching only your open tabs.",
+  "find.tabs": "Lists every open tab by workspace, with a preview on the right. Type to search them.",
   "find.commands": "Opens the palette searching only commands.",
   "find.bookmarks": "Opens the palette searching only your bookmarks.",
   "find.history": "Opens the palette searching only pages from your browsing history.",

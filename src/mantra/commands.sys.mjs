@@ -706,7 +706,7 @@ export function buildCommands(win, helpers) {
 
   const list = [
     C("find.all", "Open palette", "Find", () => helpers.openPalette(null), { hidden: true }),
-    C("find.tabs", "Find open tabs", "Find", () => helpers.openPalette("@"), { hidden: true }),
+    C("find.tabs", "List open tabs", "Find", () => helpers.openPalette("@"), { keywords: "all tabs sidebar list find" }),
     C("find.commands", "Find commands", "Find", () => helpers.openPalette(">"), { hidden: true }),
     C("find.bookmarks", "Find bookmarks", "Find", () => helpers.openPalette("*"), { hidden: true }),
     C("find.history", "Find in history", "Find", () => helpers.openPalette("#"), { hidden: true }),

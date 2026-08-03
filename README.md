@@ -18,7 +18,7 @@ Start the search with a prefix to search one kind of thing:
 
 | Prefix | Searches | Chord |
 |---|---|---|
-| `@` | open tabs | `⌘. f t` or `⌘. Space` |
+| `@` | open tabs. "List open tabs" in the palette opens this list on the current tab, grouped by workspace, with a preview on the right. | `⌘. f t` or `⌘. Space` |
 | `>` | commands | `⌘. f c` or `⌘. :` |
 | `#` | history | `⌘. f h` |
 | `*` | bookmarks | `⌘. f b` |
@@ -153,7 +153,7 @@ The chord menu lists every key, and the palette shows the chord of the selected 
 
 ## Sidebar browse mode
 
-`⌘. e` moves the keys to the sidebar. A highlight starts on the current tab, and each row shows how far it is from the highlight, so `3j` is easy to read off. The highlighted row shows its position instead. `⌘. u n` or the `tabNumbers` setting hides the numbers. Moving the highlight doesn't switch tabs. A box at the bottom shows where you are, what is selected and the main keys.
+`⌘. e` moves the keys to the sidebar. A highlight starts on the current tab, and each row shows how far it is from the highlight, so `3j` is easy to read off. The highlighted row shows its position instead. `⌘. u n` or the `tabNumbers` setting hides the numbers. Moving the highlight doesn't switch tabs. A card beside the sidebar shows a picture of the highlighted tab (a folder shows its tabs), and Firefox's own hover preview is hidden while you browse. `Tab` turns the card off or on, and the choice is saved as `browsePreview`. A box at the bottom shows where you are, what is selected and the main keys.
 
 | Key | Action |
 |---|---|
@@ -169,6 +169,7 @@ The chord menu lists every key, and the palette shows the chord of the selected 
 | `a` | Palette actions for the selected tabs |
 | `m` + key, `'` + key | Set a mark, go to it |
 | `zM` `zR`, `za` `zo` `zc` | Close or open every folder, or this one |
+| `Tab` | Preview card off or on |
 | `/` | Search tabs in the palette |
 | `?` | Show every key in the box |
 | `Esc` | Clear the selection, then leave and go back to the tab you started on |
@@ -226,6 +227,7 @@ Chains, quickmarks and URL rules live in `mantra.json`. The palette writes them 
 |---|---|---|
 | `theme` | `"clean"` | `"clean"` or `"terminal"` |
 | `tabNumbers` | `true` | Relative numbers beside the rows in sidebar browse mode |
+| `browsePreview` | `true` | Preview card for the highlighted tab in sidebar browse mode |
 | `leader` | `"Cmd+."` | Chord leader |
 | `palette` | `"Cmd+K"` | Palette shortcut. `""` turns it off. |
 | `menuDelay` | `400` | Milliseconds before the chord menu appears |
