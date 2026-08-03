@@ -982,7 +982,12 @@ class Palette {
 
   #placesFor(query, scope) {
     const places = this.#places;
-    return places && places.query === query && places.scope === scope ? places.rows : [];
+    if (!places || places.scope !== scope) return [];
+    if (places.query === query) return places.rows;
+    // While the search for the new text runs, keep the last rows that still
+    // match, so the list doesn't empty and refill on every key.
+    if (!query.trim() || !places.query.trim()) return [];
+    return places.rows.filter(row => match(query, row.title || row.url, row.url));
   }
 
   // A site search: the search itself first, then pages from that site
@@ -2077,28 +2082,34 @@ class Palette {
     prev.appendChild(pv);
   }
 
-  // The box may not be in the page yet when this runs (a cached picture
-  // needs no wait), so a newer preview is detected with a token instead.
+  // The preview is rebuilt on every key, so anything we already know is
+  // drawn at once: an unloaded tab's icon, or the last picture of the tab
+  // (taken again after 5 s and swapped in). Only a tab never pictured waits.
+  // The box may not be in the page yet, so a newer preview is detected with
+  // a token instead.
   async #fillThumb(tab, box, item) {
     const token = ++this.#thumbToken;
-    const cached = this.#thumbs.get(tab);
-    const fresh = cached && Date.now() - cached.at < 5000;
-    let bitmap = fresh ? cached.bitmap : null;
-    if (!fresh) {
-      bitmap = await Sources.snapshot(tab, THUMB_WIDTH);
-      if (bitmap) this.#thumbs.set(tab, { bitmap, at: Date.now() });
-    }
-    if (token !== this.#thumbToken) return;
-    if (!bitmap) {
+    const none = () => {
       box.classList.add("zp-nothumb");
       box.appendChild(this.#icon(item, "zp-bigicon"));
       if (tab.hasAttribute("pending")) box.appendChild(this.#make("span", "zp-nothumb-text", "Not loaded"));
-      return;
-    }
-    const canvas = this.#make("canvas");
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    canvas.getContext("2d").drawImage(bitmap, 0, 0);
-    box.appendChild(canvas);
+    };
+    const draw = bitmap => {
+      const canvas = this.#make("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext("2d").drawImage(bitmap, 0, 0);
+      box.replaceChildren(canvas);
+      box.classList.remove("zp-nothumb");
+    };
+    if (!tab.linkedPanel || tab.hasAttribute("pending")) return none();
+    const cached = this.#thumbs.get(tab);
+    if (cached) draw(cached.bitmap);
+    if (cached && Date.now() - cached.at < 5000) return;
+    const bitmap = await Sources.snapshot(tab, THUMB_WIDTH);
+    if (bitmap) this.#thumbs.set(tab, { bitmap, at: Date.now() });
+    if (token !== this.#thumbToken) return;
+    if (bitmap) draw(bitmap);
+    else if (!cached) none();
   }
 }
