@@ -1015,7 +1015,7 @@ class Palette {
         const found = match(query, item.title, `${item.sub} ${item.acc}`);
         if (!found) continue;
         const score = found.score + 8 + this.#recency(entry.tab) + Usage.bonus(item.usage) + fav(item.usage) - (entry.tab === current ? 4 : 0);
-        scored.push({ group: "Tabs", score, item: { ...item, positions: found.positions } });
+        scored.push({ group: "Tabs", score, loose: found.loose, current: entry.tab === current, item: { ...item, positions: found.positions } });
       }
     }
     if (want("cmd")) {
@@ -1031,14 +1031,14 @@ class Palette {
         // A command with a lead word ranks low unless the search starts with it.
         const lead = item.command?.lead;
         const demote = lead && !lead.startsWith(firstWord) ? 10 : 0;
-        if (found) scored.push({ group: "Commands", score: found.score + 5 + Usage.bonus(item.usage) + fav(item.usage) - demote, item: { ...item, positions: found.positions } });
+        if (found) scored.push({ group: "Commands", score: found.score + 5 + Usage.bonus(item.usage) + fav(item.usage) - demote, loose: found.loose, item: { ...item, positions: found.positions } });
       }
     }
     if (want("ws")) {
       for (const ws of Sources.workspaces(win)) {
         const item = this.#workspaceItem(ws, { title: `Go to ${ws.name}` });
         const found = match(query, item.title, "workspace space");
-        if (found) scored.push({ group: "Workspaces", score: found.score + 4 + Usage.bonus(item.usage) + fav(item.usage), item: { ...item, positions: found.positions } });
+        if (found) scored.push({ group: "Workspaces", score: found.score + 4 + Usage.bonus(item.usage) + fav(item.usage), loose: found.loose, item: { ...item, positions: found.positions } });
       }
     }
     if (want("closed")) {
@@ -1046,7 +1046,7 @@ class Palette {
       for (const item of [...closed.tabs, ...closed.windows]) {
         const found = match(query, item.title, item.sub || "");
         // In the main search, a closed tab ranks below open tabs and commands.
-        if (found) scored.push({ group: "Recently closed", score: found.score + (scope ? 0 : -2), item: { ...item, positions: found.positions } });
+        if (found) scored.push({ group: "Recently closed", score: found.score + (scope ? 0 : -2), loose: found.loose, item: { ...item, positions: found.positions } });
       }
     }
     // "about:pro" lists matching about: pages.
@@ -1065,9 +1065,10 @@ class Palette {
       for (const row of this.#placesFor(query, scope)) {
         if (openUrls.has(usageUrl(row.url))) continue;
         const item = this.#placeItem(row);
-        const found = match(query, item.title, row.url) ?? { score: 1, positions: [] };
+        // Places finds rows our matcher doesn't; those count as loose.
+        const found = match(query, item.title, row.url) ?? { score: 1, positions: [], loose: true };
         const score = found.score + Math.log2(row.visits + 1) + (row.bookmarked ? 2 : 0) + Usage.bonus(item.usage) + fav(item.usage);
-        scored.push({ group: row.bookmarked ? "Bookmarks" : "History", score, item: { ...item, positions: found.positions } });
+        scored.push({ group: row.bookmarked ? "Bookmarks" : "History", score, loose: found.loose, item: { ...item, positions: found.positions } });
       }
     }
     scored.sort((a, b) => b.score - a.score);
@@ -1076,8 +1077,17 @@ class Palette {
     const syntax = scope || aboutHits ? { top: null, sections: [] } : this.#queryRows(query);
     const top = syntax.top ? [syntax.top] : url ? [this.#urlItem(url)] : [];
     const web = scope ? null : this.#webItem(query.trim());
-    const items = [...top, ...syntax.sections.flatMap(s => s.items), ...scored.slice(0, 40).map(x => x.item)];
+    const hits = scored.slice(0, 40);
+    // The web search goes above every hit that isn't a sure match: the tab
+    // you're on (switching to it does nothing), and with two or more words,
+    // a hit where some word only matched as scattered letters.
+    const words = query.trim().split(/\s+/).length;
+    const sure = hit => !hit.current && (words < 2 || !hit.loose);
+    let lead = 0;
+    while (lead < hits.length && sure(hits[lead])) lead++;
+    const items = [...top, ...syntax.sections.flatMap(s => s.items), ...hits.slice(0, lead).map(x => x.item)];
     if (web) items.push(web);
+    items.push(...hits.slice(lead).map(x => x.item));
     return { sections: [{ title: null, items }], empty: "Nothing matches." };
   }
 
