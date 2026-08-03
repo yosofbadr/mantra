@@ -1013,16 +1013,22 @@ class Palette {
     if ((!scope || scope === "@") && Filters.hasFilters(query)) return this.#filteredResults(query);
     if (!query.trim()) return { sections: this.#emptyResults(scope), headers: !!scope, empty: scope ? `No ${SCOPES[scope].name.toLowerCase()} yet.` : "" };
     const win = this.#win;
-    const want = kind => !scope || { "@": ["tab"], ">": ["cmd", "ws"], "#": ["hist", "book"], "*": ["book"], "<": ["closed"] }[scope].includes(kind);
+    // With no prefix, the "Search shows" settings pick the kinds.
+    const shows = this.#host.config().search ?? {};
+    const SETTING = { tab: "tabs", cmd: "commands", ws: "workspaces", closed: "closed", hist: "history", book: "bookmarks" };
+    const want = kind => scope
+      ? { "@": ["tab"], ">": ["cmd", "ws"], "#": ["hist", "book"], "*": ["book"], "<": ["closed"] }[scope].includes(kind)
+      : shows[SETTING[kind]] !== false;
     const scored = [];
     const openUrls = new Set();
     const favs = this.#favKeys();
     const fav = key => (key && favs.has(key) ? 8 : 0);
+    // History rows for pages already open are left out, even with tabs off.
+    for (const entry of Sources.tabs(win)) openUrls.add(usageUrl(Sources.tabUrl(entry.tab)));
     if (want("tab")) {
       const current = win.gBrowser.selectedTab;
       for (const entry of Sources.tabs(win)) {
         const item = this.#tabItem(entry);
-        openUrls.add(usageUrl(Sources.tabUrl(entry.tab)));
         const found = match(query, item.title, `${item.sub} ${item.acc}`);
         if (!found) continue;
         const score = found.score + 8 + this.#recency(entry.tab) + Usage.bonus(item.usage) + fav(item.usage) - (entry.tab === current ? 4 : 0);
@@ -1075,6 +1081,7 @@ class Palette {
     if (want("hist") || want("book")) {
       for (const row of this.#placesFor(query, scope)) {
         if (openUrls.has(usageUrl(row.url))) continue;
+        if (!want(row.bookmarked ? "book" : "hist")) continue;
         // Old search result pages repeat the web search row. A history
         // scope still lists them.
         if (!scope && Sources.isSearchPage(row.url)) continue;
@@ -1223,6 +1230,13 @@ class Palette {
     const scope = view.engine ? `site:${host}` : view.scope;
     if (!query && (!scope || view.engine)) return;
     if (view.engine && !host) return;
+    // The main search asks only for what the "Search shows" settings keep.
+    const shows = this.#host.config().search ?? {};
+    let ask = host ? null : scope;
+    if (!scope) {
+      if (shows.history === false && shows.bookmarks === false) return;
+      if (shows.history === false) ask = "*";
+    }
     const places = this.#places;
     if (places && places.query === view.query && places.scope === scope) return;
     clearTimeout(this.#placesTimer);
@@ -1230,7 +1244,7 @@ class Palette {
     this.#placesTimer = setTimeout(async () => {
       let rows = [];
       try {
-        rows = await Sources.searchPlaces(query, host ? null : scope, query ? 30 : 40, host);
+        rows = await Sources.searchPlaces(query, ask, query ? 30 : 40, host);
       } catch (error) {
         console.error("[mantra] history search failed", error);
       }

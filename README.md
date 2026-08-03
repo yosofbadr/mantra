@@ -220,7 +220,7 @@ Chains, quickmarks and URL rules live in `mantra.json`. The palette writes them 
 
 ## Config
 
-**Settings** (`⌘. u ,`, or "Settings" in the palette) shows the simple values below on one card. `j` `k` move, `←` `→` or `Enter` change a value, `⌫` puts back the default, and `Enter` on Leader or Palette records a new shortcut. Each change is saved to the file at once. The last row opens the file for chords, aliases, chains, quickmarks and rules.
+**Settings** (`⌘. u ,`, or "Settings" in the palette) shows the simple values below on one card. `j` `k` move, `←` `→` or `Enter` change a value, `⌫` puts back the default, and `Enter` on Leader or Palette records a new shortcut. Each change is saved to the file at once. The last row opens the file for chords, aliases, chains, quickmarks and rules. The "Search shows" switches pick what the palette lists as you type. Turn off History, for example, and only `#` finds history.
 
 `<profile>/chrome/mantra.json`. A missing file means defaults. "Reload Mantra config" (`⌘. u r`) re-reads it. Mantra won't overwrite a file that isn't valid JSON. It shows a toast instead.
 
@@ -229,6 +229,7 @@ Chains, quickmarks and URL rules live in `mantra.json`. The palette writes them 
 | `theme` | `"clean"` | `"clean"` or `"terminal"` |
 | `tabNumbers` | `true` | Relative numbers beside the rows in sidebar browse mode |
 | `browsePreview` | `true` | Preview card for the highlighted tab in sidebar browse mode |
+| `search` | all `true` | What the palette lists as you type: `tabs`, `commands`, `workspaces`, `bookmarks`, `history`, `closed`. A kind set to `false` is left out, and its prefix still finds it. |
 | `leader` | `"Cmd+."` | Chord leader |
 | `palette` | `"Cmd+K"` | Palette shortcut. `""` turns it off. |
 | `menuDelay` | `400` | Milliseconds before the chord menu appears |

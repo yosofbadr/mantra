@@ -39,7 +39,7 @@ def cfg(): return ex("return ChromeUtils.importESModule('chrome://sine/content/m
 def file_cfg():
     return json.loads(_aex("return await IOUtils.readUTF8(PathUtils.join(PathUtils.profileDir, 'chrome', 'mantra.json'))"))
 def go(name):
-    for _ in range(30):
+    for _ in range(60):
         if card()["cur"] == name: return True
         keys("j", wait=0.15)
     return False
@@ -64,7 +64,7 @@ try:
     check("A centred on the window", abs(s["cx"] - s["w"] / 2) <= 2 and abs(s["cy"] - s["h"] / 2) <= 2, s)
     names = [r["name"] for r in s["rows"]]
     check("A lists the settings", all(n in names for n in ("vim", "leader", "palette", "theme", "tabNumbers", "newTab", "afterClose", "snapshots", "openConfig")), names)
-    check("A sections", s["sections"] == ["Keys", "Look", "Tabs", "Snapshots", "More"], s["sections"])
+    check("A sections", s["sections"] == ["Keys", "Look", "Search shows", "Tabs", "Snapshots", "More"], s["sections"])
     check("A shows current values", row("leader")["value"] == "⌘." and row("vim")["data"] == str(cfg()["vim"]).lower(), (row("leader"), row("vim")))
     check("A first row picked, with its description", s["cur"] == "vim" and "Space" in s["about"] and s["fallback"] == "Default: Off", s)
     check("A card has focus", ex("return document.getElementById('zl-settings').contains(document.commandDispatcher.focusedElement)"))

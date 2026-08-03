@@ -35,6 +35,18 @@ const ROWS = [
     about: "Relative numbers beside the tabs in sidebar browse mode, for counts like 4j." },
   { name: "browsePreview", label: "Browse preview", choices: ON_OFF,
     about: "A picture of the highlighted tab beside the sidebar in browse mode. Tab turns it on or off there." },
+  { section: "Search shows" },
+  ...[
+    ["tabs", "Open tabs", "@"],
+    ["commands", "Commands", ">"],
+    ["workspaces", "Workspaces", ">"],
+    ["bookmarks", "Bookmarks", "*"],
+    ["history", "History", "#"],
+    ["closed", "Recently closed", "<"],
+  ].map(([entry, label, prefix]) => ({
+    name: "search", entry, label, choices: ON_OFF,
+    about: `${label} in the palette's results as you type. When off, start with ${prefix} to search them.`,
+  })),
   { section: "Tabs" },
   { name: "newTab", label: "New tab opens", choices: [["mantra", "Mantra palette"], ["zen", "Zen search"]],
     about: "What ⌘T and the new tab button show." },
@@ -169,7 +181,7 @@ export class Settings {
         continue;
       }
       const node = m("div", "zs-row");
-      node.dataset.name = def.name ?? def.action;
+      node.dataset.name = def.entry ? `${def.name}.${def.entry}` : def.name ?? def.action;
       const value = m("span", "zs-value");
       node.append(m("span", "zs-label", def.label), value);
       const index = this.#rows.length;
@@ -197,12 +209,18 @@ export class Settings {
   // has one that isn't in the list.
   #choices(def) {
     const list = def.choices.slice();
-    const value = Config.getConfig()[def.name];
+    const value = this.#value(def);
     if (!list.some(([v]) => v === value)) {
       list.push([value, String(value)]);
       if (typeof value === "number") list.sort((a, b) => a[0] - b[0]);
     }
     return list;
+  }
+
+  // A row's value. A row with an entry is one switch in a map ("search").
+  #value(def, from = Config.getConfig()) {
+    if (def.action) return null;
+    return def.entry ? from[def.name]?.[def.entry] ?? Config.DEFAULTS[def.name][def.entry] : from[def.name];
   }
 
   #valueText(def, value) {
@@ -222,7 +240,7 @@ export class Settings {
         value.append(this.#make("span", "zs-rec", def.canClear ? "Press keys · ⌫ off · esc cancel" : "Press keys · esc cancel"));
         return;
       }
-      const v = def.action ? null : config[def.name];
+      const v = this.#value(def, config);
       const text = this.#valueText(def, v);
       const isSwitch = def.choices && def.choices.length === 2 && def.choices[1][1] === "Off";
       if (isSwitch) {
@@ -241,7 +259,7 @@ export class Settings {
     });
     const { def, node } = this.#rows[this.#at];
     this.#el.about.textContent = def.about ?? "";
-    this.#el.fallback.textContent = def.name ? `Default: ${this.#valueText(def, Config.DEFAULTS[def.name])}` : "";
+    this.#el.fallback.textContent = def.name ? `Default: ${this.#valueText(def, this.#value(def, Config.DEFAULTS))}` : "";
     node.scrollIntoView({ block: "nearest" });
   }
 
@@ -268,15 +286,15 @@ export class Settings {
     const { def } = this.#rows[this.#at];
     if (!def.choices) return;
     const list = this.#choices(def);
-    const at = list.findIndex(([v]) => v === Config.getConfig()[def.name]);
+    const at = list.findIndex(([v]) => v === this.#value(def));
     const next = list[(at + direction + list.length) % list.length][0];
-    this.#save(def.name, next);
+    this.#save(def.name, next, def.entry);
   }
 
   // Puts back the default by taking the value out of the file.
   #reset() {
     const { def } = this.#rows[this.#at];
-    if (def.name) this.#save(def.name, undefined);
+    if (def.name) this.#save(def.name, undefined, def.entry);
   }
 
   #record(event) {
@@ -308,10 +326,11 @@ export class Settings {
     this.#save(def.name, text);
   }
 
-  async #save(name, value) {
+  async #save(name, value, entry) {
     this.#busy = true;
     try {
-      await Config.setConfigValue(name, value);
+      if (entry) await Config.setConfigEntry(name, entry, value);
+      else await Config.setConfigValue(name, value);
     } catch (error) {
       this.#host.toast(error?.toast ? error.message : "Can't save the setting");
       if (!error?.toast) console.error("[mantra] can't save setting", name, error);
