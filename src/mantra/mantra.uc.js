@@ -838,32 +838,53 @@
     #zl-browse .zl-browse-head { font-weight: 600; }
     #zl-browse .zl-browse-keys { margin-top: 3px; opacity: .7; display: flex; flex-wrap: wrap; gap: 0 10px; }
     #zl-browse .zl-browse-keys > span { white-space: nowrap; }
-    /* Browse preview: the highlighted tab, beside the sidebar. */
-    #zl-browse-preview, #zl-browse-confirm { position: fixed; z-index: 2147482998; width: 320px; box-sizing: border-box; padding: 8px;
-      color-scheme: light dark; user-select: none; -moz-user-select: none; pointer-events: none; }
-    #zl-browse-confirm { width: 280px; pointer-events: auto; }
+    /* Browse cards: the preview and the delete card, beside the sidebar. Same glass, rows and key chips as the palette. */
+    #zl-browse-preview, #zl-browse-confirm { position: fixed; z-index: 2147482998; width: 290px; box-sizing: border-box; overflow: hidden;
+      color-scheme: light dark; user-select: none; -moz-user-select: none; pointer-events: none;
+      --zb-dim: light-dark(#5c5c66, #a3a3ae); --zb-faint: light-dark(#7a7a85, #8a8a95);
+      --zb-line: light-dark(rgba(0, 0, 0, .08), rgba(255, 255, 255, .07)); --zb-cur: light-dark(rgba(0, 0, 0, .07), rgba(255, 255, 255, .12));
+      --zb-tile: light-dark(rgba(0, 0, 0, .05), rgba(255, 255, 255, .08)); --zb-red: light-dark(#d03030, #ff7a7a); }
+    #zl-browse-confirm { width: 270px; pointer-events: auto; }
     #zl-browse-preview[hidden], #zl-browse-confirm[hidden] { display: none; }
     #zl-browse-preview.zl-clean, #zl-browse-confirm.zl-clean { font: 12px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-      background: light-dark(rgba(248, 248, 250, .96), rgba(26, 26, 31, .95)); color: light-dark(#18181c, #ededf2);
-      border: 1px solid light-dark(rgba(0, 0, 0, .12), rgba(255, 255, 255, .12)); border-radius: 10px;
-      box-shadow: 0 12px 30px rgba(0, 0, 0, .3); }
+      background: light-dark(rgba(250, 250, 252, .9), rgba(28, 28, 33, .9)); backdrop-filter: blur(30px) saturate(1.4);
+      color: light-dark(#18181c, #ededf2); border: 1px solid light-dark(rgba(0, 0, 0, .1), rgba(255, 255, 255, .1)); border-radius: 12px;
+      box-shadow: 0 0 0 .5px rgba(0, 0, 0, .3), 0 16px 40px rgba(0, 0, 0, .35); }
     #zl-browse-preview.zl-terminal, #zl-browse-confirm.zl-terminal { font: 11.5px/1.45 "JetBrains Mono", "SF Mono", Menlo, monospace;
       background: light-dark(#f5f5f7, #1a1b26); color: light-dark(#343b58, #a9b1d6);
-      border: 1px solid light-dark(#c8cbd9, #4b5068); border-radius: 8px; }
-    #zl-browse-confirm .zl-bp-title { margin: 0 4px 4px; }
-    #zl-browse-confirm .zl-bc-opt { display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 6px; cursor: default; }
-    #zl-browse-confirm .zl-bc-opt:hover { background: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .08)); }
-    #zl-browse-confirm .zl-bc-opt.danger span { color: light-dark(#c62828, #ff6b6b); }
-    #zl-browse-confirm kbd { min-width: 26px; text-align: center; font: 10.5px/16px ui-monospace, "SF Mono", Menlo, monospace; opacity: .75;
-      border: 1px solid light-dark(rgba(0, 0, 0, .15), rgba(255, 255, 255, .18)); border-radius: 4px; }
-    #zl-browse-preview .zl-bp-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #zl-browse-preview .zl-bp-sub { opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 6px; }
-    #zl-browse-preview .zl-bp-thumb { display: flex; align-items: center; justify-content: center; min-height: 60px;
-      border-radius: 6px; overflow: hidden; background: light-dark(rgba(0, 0, 0, .05), rgba(255, 255, 255, .05)); }
+      border: 1px solid light-dark(#c8cbd9, #4b5068); border-radius: 8px;
+      --zb-line: light-dark(#c8cbd9, #4b5068); --zb-cur: light-dark(rgba(52, 59, 88, .1), rgba(122, 162, 247, .16)); }
+    :is(#zl-browse-preview, #zl-browse-confirm) .zl-bp-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px;
+      border-bottom: 1px solid var(--zb-line); }
+    :is(#zl-browse-preview, #zl-browse-confirm) .zl-bp-title { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: 12.5px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    :is(#zl-browse-preview, #zl-browse-confirm) .zl-bp-site { flex: 0 1 auto; max-width: 45%; color: var(--zb-faint); font-size: 11px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    :is(#zl-browse-preview, #zl-browse-confirm) .zl-bp-icon { width: 14px; height: 14px; flex: none; border-radius: 3px; object-fit: contain; }
+    :is(#zl-browse-preview, #zl-browse-confirm) .zl-bp-blank { background: var(--zb-tile); }
+    #zl-browse-preview .zl-bp-folder { border-radius: 2px 4px 4px 4px; background: var(--zb-dim); opacity: .6; height: 11px; }
+    #zl-browse-preview .zl-bp-body { padding: 8px; }
+    #zl-browse-preview .zl-bp-thumb { display: flex; align-items: center; justify-content: center; min-height: 72px;
+      border-radius: 6px; overflow: hidden; background: var(--zb-tile); }
     #zl-browse-preview .zl-bp-thumb canvas { display: block; width: 100%; height: auto; }
-    #zl-browse-preview .zl-bp-none { opacity: .55; padding: 18px 0; }
-    #zl-browse-preview .zl-bp-list { margin: 0; padding: 0; list-style: none; }
-    #zl-browse-preview .zl-bp-list li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .8; }
+    #zl-browse-preview .zl-bp-none { color: var(--zb-faint); padding: 22px 0; }
+    #zl-browse-preview .zl-bp-meta { display: flex; justify-content: space-between; gap: 8px; padding: 6px 2px 0; color: var(--zb-faint); font-size: 10.5px; }
+    #zl-browse-preview .zl-bp-meta:not(:has(span:not(:empty))) { display: none; }
+    #zl-browse-preview .zl-bp-list { display: flex; flex-direction: column; }
+    #zl-browse-preview .zl-bp-item { display: flex; align-items: center; gap: 8px; padding: 4px 4px; border-radius: 6px; }
+    #zl-browse-preview .zl-bp-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #zl-browse-preview .zl-bp-more { padding: 4px; color: var(--zb-faint); }
+    #zl-browse-confirm .zl-bc-list { padding: 4px; }
+    #zl-browse-confirm .zl-bc-opt { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 7px; cursor: default; }
+    #zl-browse-confirm .zl-bc-opt.cur { background: var(--zb-cur); }
+    #zl-browse-confirm .zl-bc-opt.danger { color: var(--zb-red); }
+    #zl-browse-confirm .zl-bc-opt.danger.cur { background: light-dark(rgba(208, 48, 48, .1), rgba(255, 90, 90, .16)); }
+    #zl-browse-confirm kbd { margin-left: auto; min-width: 20px; height: 18px; padding: 0 5px; box-sizing: border-box;
+      display: inline-flex; align-items: center; justify-content: center; font: 500 10.5px/1 -apple-system, system-ui, sans-serif;
+      border-radius: 5px; background: var(--zb-tile); color: var(--zb-dim); }
+    #zl-browse-confirm.zl-terminal kbd { font-family: inherit; }
+    #zl-browse-confirm .zl-bc-foot { display: flex; gap: 12px; padding: 7px 12px; border-top: 1px solid var(--zb-line);
+      color: var(--zb-faint); font-size: 10.5px; }
     /* Firefox's own hover preview would show the tab under the mouse instead. */
     :root[mantra-browse-preview] #tab-preview-panel { display: none !important; }
     :root[mantra-browse] tab[mantra-hl] > .tab-stack > .tab-background {

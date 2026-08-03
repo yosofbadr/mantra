@@ -2,7 +2,8 @@
 A: a highlighted folder is outlined and tinted as a whole.
 B: x on a folder opens a card beside it with three choices; the preview
    card hides and browse mode stays on.
-C: Esc closes the card and keeps the folder.
+C: Esc closes the card and keeps the folder. j and k move the picked
+   choice, wrapping; Enter on Cancel keeps the folder.
 D: 2 deletes the folder and keeps its tabs. u puts the folder back.
 E: 1 deletes the folder and closes its tabs. u reopens them in a Zen
    folder with the same name, with no plain tab group left over.
@@ -28,6 +29,8 @@ def card(): return ex("""const c = document.getElementById('zl-browse-confirm');
 if (!c || c.hidden) return null;
 const r = c.getBoundingClientRect(), side = document.getElementById('tabbrowser-tabs').getBoundingClientRect();
 return { title: c.querySelector('.zl-bp-title')?.textContent, opts: [...c.querySelectorAll('.zl-bc-opt')].map(o => o.textContent),
+  count: c.querySelector('.zl-bp-site')?.textContent,
+  cur: [...c.querySelectorAll('.zl-bc-opt')].findIndex(o => o.classList.contains('cur')),
   beside: r.left >= side.right || r.right <= side.left,
   preview: !!document.getElementById('zl-browse-preview') && !document.getElementById('zl-browse-preview').hidden };""")
 def toast(): return ex("return document.getElementById('zl-toast')?.textContent ?? ''")
@@ -69,12 +72,18 @@ return { outline: cs.outlineStyle, width: cs.outlineWidth, bg: cs.backgroundColo
     keys("x", wait=0.5)
     c = card()
     check("B card opens beside the folder", c and "M8 Folder" in c["title"] and len(c["opts"]) == 3 and c["beside"], c)
-    check("B close option names the tab count", c and "close 2 tabs" in c["opts"][0], c)
+    check("B header shows the tab count, close is picked", c and c["count"] == "2 tabs" and "close tabs" in c["opts"][0] and c["cur"] == 0, c)
     check("B preview hidden, still browsing", c and not c["preview"] and browsing(), c)
     shot("folder-delete")
 
     keys(ESC, wait=0.4)
     check("C Esc closes the card", card() is None and browsing() and folder() is not None, (card(), browsing()))
+    keys("x", wait=0.4); keys("j", wait=0.3)
+    check("C j moves the pick down", (card() or {}).get("cur") == 1, card())
+    keys("k", wait=0.3); keys("k", wait=0.3)
+    check("C k wraps to Cancel", (card() or {}).get("cur") == 2, card())
+    keys(ENTER, wait=0.5)
+    check("C Enter on Cancel keeps the folder", card() is None and browsing() and folder() is not None, (card(), folder()))
 
     keys("x", wait=0.4); keys("2", wait=1.0)
     check("D 2 deletes the folder", folder() is None, folder())

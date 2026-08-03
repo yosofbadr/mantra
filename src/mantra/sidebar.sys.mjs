@@ -10,6 +10,7 @@ import * as Undo from "./undo.sys.mjs";
 import * as Move from "./movement.sys.mjs";
 import * as Keys from "./keys.sys.mjs";
 import * as Sources from "./palette/sources.sys.mjs";
+import { ago } from "./browse.sys.mjs";
 
 const HTML = "http://www.w3.org/1999/xhtml";
 // Attributes Mantra puts on rows while browsing. Removed on leave.
@@ -85,6 +86,7 @@ export class BrowseMode {
   #previewRow = null; // the row the card shows
   #thumbs = new WeakMap(); // tab -> { bitmap, at }
   #confirm = null; // the folder x asked to delete
+  #confirmAt = 0; // the picked choice on its card
   #confirmCard = null;
 
   // host: { toast(text), run(id), openActions(tabs), keysFor(id), numbers(),
@@ -438,12 +440,7 @@ export class BrowseMode {
   async #drawPreview() {
     const row = this.#at;
     if (!this.#active || !live(row)) return;
-    const make = (tag, cls, text) => {
-      const node = this.#doc.createElementNS(HTML, tag);
-      if (cls) node.className = cls;
-      if (text !== undefined) node.textContent = text;
-      return node;
-    };
+    const make = this.#make;
     if (!this.#preview) {
       this.#preview = make("div");
       this.#preview.id = "zl-browse-preview";
@@ -452,19 +449,30 @@ export class BrowseMode {
     const card = this.#preview;
     const token = ++this.#previewToken;
     card.className = `zl-${this.#host.theme()}`;
-    const parts = [];
+    const head = make("div", "zl-bp-head");
+    const body = make("div", "zl-bp-body");
+    const meta = make("div", "zl-bp-meta");
+    const wsName = this.#workspaceName(row);
     if (isFolder(row)) {
       const tabs = Ops.folderTabs(row);
-      parts.push(make("div", "zl-bp-title", row.label || "Folder"), make("div", "zl-bp-sub", `Folder · ${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"}`));
-      const list = make("ul", "zl-bp-list");
-      for (const tab of tabs.slice(0, 8)) list.append(make("li", "", tab.label));
-      if (tabs.length > 8) list.append(make("li", "", `and ${tabs.length - 8} more`));
-      parts.push(list);
+      head.append(make("span", "zl-bp-icon zl-bp-folder"), make("div", "zl-bp-title", row.label || "Folder"), make("div", "zl-bp-site", "Folder"));
+      const list = make("div", "zl-bp-list");
+      for (const tab of tabs.slice(0, 8)) {
+        const item = make("div", "zl-bp-item");
+        item.append(this.#icon(tab), make("span", "", tab.label));
+        list.append(item);
+      }
+      if (tabs.length > 8) list.append(make("div", "zl-bp-more", `and ${tabs.length - 8} more`));
+      if (!tabs.length) list.append(make("div", "zl-bp-more", "Empty"));
+      meta.append(make("span", "", wsName), make("span", "", `${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"}`));
+      body.append(list, meta);
     } else {
       const url = Sources.tabUrl(row);
-      parts.push(make("div", "zl-bp-title", row.label || url), make("div", "zl-bp-sub", Sources.siteOf(url) || url));
+      head.append(this.#icon(row), make("div", "zl-bp-title", row.label || url), make("div", "zl-bp-site", Sources.siteOf(url) || ""));
       const thumb = make("div", "zl-bp-thumb");
-      parts.push(thumb);
+      const when = row.selected ? "Current tab" : row.lastAccessed ? `used ${ago(row.lastAccessed)}` : "";
+      meta.append(make("span", "", wsName), make("span", "", when));
+      body.append(thumb, meta);
       const bitmap = await this.#thumb(row);
       if (token !== this.#previewToken || !this.#active) return;
       if (bitmap) {
@@ -477,10 +485,33 @@ export class BrowseMode {
         thumb.append(make("span", "zl-bp-none", row.hasAttribute("pending") ? "Not loaded" : "No preview"));
       }
     }
-    card.replaceChildren(...parts);
+    card.replaceChildren(head, body);
     card.hidden = false;
     this.#previewRow = row;
     this.#placePreview(row);
+  }
+
+  #make = (tag, cls, text) => {
+    const node = this.#doc.createElementNS(HTML, tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  // The tab's own icon, already loaded by the sidebar.
+  #icon(tab) {
+    const src = tab.getAttribute("image");
+    if (!src) return this.#make("span", "zl-bp-icon zl-bp-blank");
+    const img = this.#make("img", "zl-bp-icon");
+    img.src = src;
+    return img;
+  }
+
+  // Shown only when there is more than one workspace.
+  #workspaceName(row) {
+    const list = Sources.workspaces(this.#win);
+    if (list.length < 2) return "";
+    return list.find(ws => ws.id === row.getAttribute("zen-workspace-id"))?.name ?? "";
   }
 
   async #thumb(tab) {
@@ -520,9 +551,7 @@ export class BrowseMode {
     if (!name) return true;
     if (event.repeat && !["j", "k", "<Down>", "<Up>", "J", "K"].includes(name)) return true;
     if (this.#confirm) {
-      if (name === "1" || name === "2") this.#deleteFolder(this.#confirm, name === "1");
-      else this.#closeConfirm();
-      this.#render();
+      this.#confirmKey(name);
       return true;
     }
     const pending = this.#pending;
@@ -748,44 +777,70 @@ export class BrowseMode {
   }
 
   // x on a folder: a card beside it asks what happens to its tabs.
-  // 1 closes them with the folder, 2 keeps them, anything else cancels.
+  // 1 closes them with the folder, 2 keeps them. j k and Enter pick from
+  // the list, Esc cancels.
   #askDelete(folder) {
-    const make = (tag, cls, text) => {
-      const node = this.#doc.createElementNS(HTML, tag);
-      if (cls) node.className = cls;
-      if (text !== undefined) node.textContent = text;
-      return node;
-    };
     this.#confirm = folder;
+    this.#confirmAt = 0;
     this.#hidePreview();
     if (!this.#confirmCard) {
-      this.#confirmCard = make("div");
+      this.#confirmCard = this.#make("div");
       this.#confirmCard.id = "zl-browse-confirm";
       this.#doc.documentElement.appendChild(this.#confirmCard);
     }
+    this.#drawConfirm();
+    this.#drawHud();
+  }
+
+  #confirmChoices(folder) {
+    return [
+      { key: "1", text: "Delete folder and close tabs", danger: true, run: () => this.#deleteFolder(folder, true) },
+      { key: "2", text: "Delete folder, keep tabs", run: () => this.#deleteFolder(folder, false) },
+      { key: "esc", text: "Cancel", run: () => this.#closeConfirm() },
+    ];
+  }
+
+  #drawConfirm() {
+    const folder = this.#confirm;
+    const make = this.#make;
     const card = this.#confirmCard;
     card.className = `zl-${this.#host.theme()}`;
     const count = Ops.folderTabs(folder).length;
-    const tabs = `${count} ${count === 1 ? "tab" : "tabs"}`;
-    const option = (key, text, danger) => {
-      const row = make("div", `zl-bc-opt${danger ? " danger" : ""}`);
-      row.append(make("kbd", "", key), make("span", "", text));
+    const head = make("div", "zl-bp-head");
+    head.append(make("div", "zl-bp-title", `Delete "${folder.label || "Folder"}"`), make("div", "zl-bp-site", `${count} ${count === 1 ? "tab" : "tabs"}`));
+    const list = make("div", "zl-bc-list");
+    this.#confirmChoices(folder).forEach((choice, i) => {
+      const row = make("div", `zl-bc-opt${choice.danger ? " danger" : ""}${i === this.#confirmAt ? " cur" : ""}`);
+      row.append(make("span", "", choice.text), make("kbd", "", choice.key));
+      row.addEventListener("mouseenter", () => {
+        this.#confirmAt = i;
+        this.#drawConfirm();
+      });
       row.addEventListener("click", () => {
-        if (key === "Esc") this.#closeConfirm();
-        else this.#deleteFolder(folder, key === "1");
+        choice.run();
         this.#render();
       });
-      return row;
-    };
-    card.replaceChildren(
-      make("div", "zl-bp-title", `Delete "${folder.label || "Folder"}"?`),
-      option("1", `Delete folder and close ${tabs}`, true),
-      option("2", "Delete folder, keep its tabs"),
-      option("Esc", "Cancel"),
-    );
+      list.append(row);
+    });
+    const foot = make("div", "zl-bc-foot");
+    foot.append(make("span", "", "↵ choose"), make("span", "", "u undoes"));
+    card.replaceChildren(head, list, foot);
     card.hidden = false;
     this.#placeCard(card, folder);
-    this.#drawHud();
+  }
+
+  #confirmKey(name) {
+    const choices = this.#confirmChoices(this.#confirm);
+    const move = { j: 1, "<Down>": 1, k: -1, "<Up>": -1 }[name];
+    if (move) {
+      this.#confirmAt = (this.#confirmAt + move + choices.length) % choices.length;
+      this.#drawConfirm();
+      return;
+    }
+    const choice = name === "<Enter>" ? choices[this.#confirmAt] : name === "<Esc>" ? choices.at(-1) : choices.find(c => c.key === name);
+    if (!choice) return;
+    choice.run();
+    this.#render();
   }
 
   #closeConfirm() {

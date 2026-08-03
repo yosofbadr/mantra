@@ -154,7 +154,7 @@ The chord menu lists every key, and the palette shows the chord of the selected 
 
 ## Sidebar browse mode
 
-`⌘. e` moves the keys to the sidebar. A highlight starts on the current tab, and each row shows how far it is from the highlight, so `3j` is easy to read off. The highlighted row shows its position instead. `⌘. u n` or the `tabNumbers` setting hides the numbers. Moving the highlight doesn't switch tabs. A highlighted folder is outlined as a whole, with its tabs. A card beside the sidebar shows a picture of the highlighted tab (a folder shows its tabs), and Firefox's own hover preview is hidden while you browse. `Tab` turns the card off or on, and the choice is saved as `browsePreview`. A box at the bottom shows where you are, what is selected and the main keys.
+`⌘. e` moves the keys to the sidebar. A highlight starts on the current tab, and each row shows how far it is from the highlight, so `3j` is easy to read off. The highlighted row shows its position instead. `⌘. u n` or the `tabNumbers` setting hides the numbers. Moving the highlight doesn't switch tabs. A highlighted folder is outlined as a whole, with its tabs. A card beside the sidebar shows the highlighted tab: its icon, title and site, a picture, its workspace and when you last used it. A folder shows its tabs. The card uses the same style as the palette, and Firefox's own hover preview is hidden while you browse. `Tab` turns the card off or on, and the choice is saved as `browsePreview`. A box at the bottom shows where you are, what is selected and the main keys.
 
 | Key | Action |
 |---|---|
@@ -166,7 +166,7 @@ The chord menu lists every key, and the palette shows the chord of the selected 
 | `h` `←` | Close the folder, or go to the folder this tab is in |
 | `H` `L` | Previous and next workspace |
 | `v`, `J` `K` | Select the row, select while moving |
-| `x`, `3x` | Close the selected tabs, or 3 tabs from the highlight. On a folder, a card asks: `1` deletes it and closes its tabs, `2` deletes it and keeps them. `u` undoes it. |
+| `x`, `3x` | Close the selected tabs, or 3 tabs from the highlight. On a folder, a card asks: `1` deletes it and closes its tabs, `2` deletes it and keeps them. `j` `k` and `Enter` also pick, Esc cancels. `u` undoes it. |
 | `y` then `p` `P` | Move tabs after or before the highlight, from any workspace. On a folder or a tab in one, they go into the folder. |
 | `a` | Palette actions for the selected tabs |
 | `m` + key, `'` + key | Set a mark, go to it |
