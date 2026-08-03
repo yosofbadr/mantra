@@ -99,6 +99,37 @@ export function beforeClose(win, tabs) {
   };
 }
 
+// Section: deleted folders
+
+// Call just before deleting a folder. Undo makes a folder with the same
+// name in the same place and puts its tabs back in it. Closed tabs come
+// back first: Firefox saves the deleted folder as a closed tab group, but
+// reopens it as a plain group, not a Zen folder. Tabs in subfolders come
+// back in the one folder.
+export function beforeFolderDelete(win, folder, closing) {
+  const info = {
+    id: folder.id,
+    label: folder.label,
+    ws: folder.getAttribute("zen-workspace-id"),
+    after: folder.previousElementSibling,
+    tabs: (folder.allItemsRecursive ?? folder.tabs ?? []).filter(t => t.localName === "tab" && realTab(t)),
+  };
+  return async () => {
+    let tabs = info.tabs.filter(live);
+    let group = null;
+    if (closing) {
+      group = win.SessionStore.undoCloseTabGroup(win, info.id);
+      tabs = [...(group?.tabs ?? [])].filter(realTab);
+    }
+    if (!tabs.length) return;
+    const options = { label: info.label, workspaceId: info.ws, renameFolder: false };
+    if (info.after?.isConnected && info.after.parentNode) options.insertAfter = info.after;
+    for (const tab of tabs) if (tab.group && !tab.group.isZenFolder) win.gBrowser.ungroupTab(tab);
+    win.gZenFolders.createFolder(tabs, options);
+    if (group?.isConnected && !group.tabs.length) group.remove();
+  };
+}
+
 // Section: moves, folders, pins
 
 // Where each tab is now: workspace, folder, pinned, muted, and its

@@ -839,16 +839,23 @@
     #zl-browse .zl-browse-keys { margin-top: 3px; opacity: .7; display: flex; flex-wrap: wrap; gap: 0 10px; }
     #zl-browse .zl-browse-keys > span { white-space: nowrap; }
     /* Browse preview: the highlighted tab, beside the sidebar. */
-    #zl-browse-preview { position: fixed; z-index: 2147482998; width: 320px; box-sizing: border-box; padding: 8px;
+    #zl-browse-preview, #zl-browse-confirm { position: fixed; z-index: 2147482998; width: 320px; box-sizing: border-box; padding: 8px;
       color-scheme: light dark; user-select: none; -moz-user-select: none; pointer-events: none; }
-    #zl-browse-preview[hidden] { display: none; }
-    #zl-browse-preview.zl-clean { font: 12px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    #zl-browse-confirm { width: 280px; pointer-events: auto; }
+    #zl-browse-preview[hidden], #zl-browse-confirm[hidden] { display: none; }
+    #zl-browse-preview.zl-clean, #zl-browse-confirm.zl-clean { font: 12px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
       background: light-dark(rgba(248, 248, 250, .96), rgba(26, 26, 31, .95)); color: light-dark(#18181c, #ededf2);
       border: 1px solid light-dark(rgba(0, 0, 0, .12), rgba(255, 255, 255, .12)); border-radius: 10px;
       box-shadow: 0 12px 30px rgba(0, 0, 0, .3); }
-    #zl-browse-preview.zl-terminal { font: 11.5px/1.45 "JetBrains Mono", "SF Mono", Menlo, monospace;
+    #zl-browse-preview.zl-terminal, #zl-browse-confirm.zl-terminal { font: 11.5px/1.45 "JetBrains Mono", "SF Mono", Menlo, monospace;
       background: light-dark(#f5f5f7, #1a1b26); color: light-dark(#343b58, #a9b1d6);
       border: 1px solid light-dark(#c8cbd9, #4b5068); border-radius: 8px; }
+    #zl-browse-confirm .zl-bp-title { margin: 0 4px 4px; }
+    #zl-browse-confirm .zl-bc-opt { display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 6px; cursor: default; }
+    #zl-browse-confirm .zl-bc-opt:hover { background: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .08)); }
+    #zl-browse-confirm .zl-bc-opt.danger span { color: light-dark(#c62828, #ff6b6b); }
+    #zl-browse-confirm kbd { min-width: 26px; text-align: center; font: 10.5px/16px ui-monospace, "SF Mono", Menlo, monospace; opacity: .75;
+      border: 1px solid light-dark(rgba(0, 0, 0, .15), rgba(255, 255, 255, .18)); border-radius: 4px; }
     #zl-browse-preview .zl-bp-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #zl-browse-preview .zl-bp-sub { opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 6px; }
     #zl-browse-preview .zl-bp-thumb { display: flex; align-items: center; justify-content: center; min-height: 60px;
@@ -859,9 +866,12 @@
     #zl-browse-preview .zl-bp-list li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .8; }
     /* Firefox's own hover preview would show the tab under the mouse instead. */
     :root[mantra-browse-preview] #tab-preview-panel { display: none !important; }
-    :root[mantra-browse] tab[mantra-hl] > .tab-stack > .tab-background,
-    :root[mantra-browse] zen-folder[mantra-hl] > .tab-group-label-container {
+    :root[mantra-browse] tab[mantra-hl] > .tab-stack > .tab-background {
       outline: 2px solid var(--zen-primary-color, AccentColor) !important; outline-offset: -2px; }
+    /* A highlighted folder is outlined and tinted as a whole, with its tabs. */
+    :root[mantra-browse] zen-folder[mantra-hl] {
+      outline: 2px solid var(--zen-primary-color, AccentColor) !important; outline-offset: -2px; border-radius: 8px;
+      background-color: color-mix(in srgb, var(--zen-primary-color, AccentColor) 14%, transparent) !important; }
     :root[mantra-browse] tab[mantra-sel] > .tab-stack > .tab-background,
     :root[mantra-browse] zen-folder[mantra-sel] > .tab-group-label-container {
       background-color: color-mix(in srgb, var(--zen-primary-color, AccentColor) 28%, transparent) !important; }

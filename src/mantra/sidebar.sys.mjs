@@ -84,6 +84,8 @@ export class BrowseMode {
   #previewToken = 0;
   #previewRow = null; // the row the card shows
   #thumbs = new WeakMap(); // tab -> { bitmap, at }
+  #confirm = null; // the folder x asked to delete
+  #confirmCard = null;
 
   // host: { toast(text), run(id), openActions(tabs), keysFor(id), numbers(),
   //         preview(), togglePreview() }
@@ -140,6 +142,7 @@ export class BrowseMode {
     this.#doc.documentElement.removeAttribute("mantra-browse");
     if (this.#hud) this.#hud.hidden = true;
     this.#hidePreview();
+    this.#closeConfirm();
     if (this.#showedSidebar) {
       this.#showedSidebar.removeAttribute("zen-user-show");
       this.#showedSidebar = null;
@@ -184,7 +187,8 @@ export class BrowseMode {
     // goes to a text field. Switching tabs focuses the new page, so focus on
     // a page is taken back instead.
     const onMouseDown = event => {
-      if (!this.#hud?.contains(event.originalTarget)) this.leave({ focusPage: false });
+      const t = event.originalTarget;
+      if (!this.#hud?.contains(t) && !this.#confirmCard?.contains(t)) this.leave({ focusPage: false });
     };
     const onFocus = event => {
       const t = event.originalTarget;
@@ -368,7 +372,7 @@ export class BrowseMode {
     if (this.#pending) parts.push({ g: "g…", z: "z…", m: "mark: type a letter", "'": "go to mark: type a letter" }[this.#pending]);
     const hints = this.#help
       ? ["j k move, 4j moves 4", "gg G first and last", "↵ open", "l open folder or show tab", "h close folder or go to it",
-        "H L workspace", "v select, J K select while moving", "x close", "r load or reload, stay here", "y p P move tabs", "a actions",
+        "H L workspace", "v select, J K select while moving", "x close, on a folder delete it", "r load or reload, stay here", "y p P move tabs", "a actions",
         "u undo", "m ' marks", "zM zR close or open all folders", "/ search tabs", "⇥ preview", "Esc back"]
       : ["j k move", "↵ open", "v select", "x close", "y p move", "a actions", "⇥ preview", "? keys", "Esc back"];
     hud.textContent = "";
@@ -410,7 +414,7 @@ export class BrowseMode {
   #schedulePreview() {
     const win = this.#win;
     win.clearTimeout(this.#previewTimer);
-    if (!this.#active || !(this.#host.preview?.() ?? true) || !this.#at) {
+    if (!this.#active || this.#confirm || !(this.#host.preview?.() ?? true) || !this.#at) {
       this.#hidePreview();
       return;
     }
@@ -489,7 +493,10 @@ export class BrowseMode {
 
   // Beside the sidebar, on the page side, level with the row.
   #placePreview(row) {
-    const card = this.#preview;
+    this.#placeCard(this.#preview, row);
+  }
+
+  #placeCard(card, row) {
     const win = this.#win;
     const list = this.#doc.getElementById("tabbrowser-tabs") ?? this.#doc.getElementById("navigator-toolbox");
     const side = list?.getBoundingClientRect();
@@ -512,6 +519,12 @@ export class BrowseMode {
     const name = Keys.keyName(event);
     if (!name) return true;
     if (event.repeat && !["j", "k", "<Down>", "<Up>", "J", "K"].includes(name)) return true;
+    if (this.#confirm) {
+      if (name === "1" || name === "2") this.#deleteFolder(this.#confirm, name === "1");
+      else this.#closeConfirm();
+      this.#render();
+      return true;
+    }
     const pending = this.#pending;
     this.#pending = null;
     if (pending === "m" || pending === "'") {
@@ -734,12 +747,73 @@ export class BrowseMode {
     win.setTimeout(check, 300);
   }
 
+  // x on a folder: a card beside it asks what happens to its tabs.
+  // 1 closes them with the folder, 2 keeps them, anything else cancels.
+  #askDelete(folder) {
+    const make = (tag, cls, text) => {
+      const node = this.#doc.createElementNS(HTML, tag);
+      if (cls) node.className = cls;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
+    this.#confirm = folder;
+    this.#hidePreview();
+    if (!this.#confirmCard) {
+      this.#confirmCard = make("div");
+      this.#confirmCard.id = "zl-browse-confirm";
+      this.#doc.documentElement.appendChild(this.#confirmCard);
+    }
+    const card = this.#confirmCard;
+    card.className = `zl-${this.#host.theme()}`;
+    const count = Ops.folderTabs(folder).length;
+    const tabs = `${count} ${count === 1 ? "tab" : "tabs"}`;
+    const option = (key, text, danger) => {
+      const row = make("div", `zl-bc-opt${danger ? " danger" : ""}`);
+      row.append(make("kbd", "", key), make("span", "", text));
+      row.addEventListener("click", () => {
+        if (key === "Esc") this.#closeConfirm();
+        else this.#deleteFolder(folder, key === "1");
+        this.#render();
+      });
+      return row;
+    };
+    card.replaceChildren(
+      make("div", "zl-bp-title", `Delete "${folder.label || "Folder"}"?`),
+      option("1", `Delete folder and close ${tabs}`, true),
+      option("2", "Delete folder, keep its tabs"),
+      option("Esc", "Cancel"),
+    );
+    card.hidden = false;
+    this.#placeCard(card, folder);
+    this.#drawHud();
+  }
+
+  #closeConfirm() {
+    this.#confirm = null;
+    if (this.#confirmCard) this.#confirmCard.hidden = true;
+  }
+
+  #deleteFolder(folder, closeTabs) {
+    this.#closeConfirm();
+    if (!live(folder)) return;
+    const win = this.#win;
+    const name = folder.label || "Folder";
+    const count = Ops.folderTabs(folder).length;
+    const undo = Undo.beforeFolderDelete(win, folder, closeTabs);
+    this.#index = this.#hiIndex();
+    if (closeTabs) folder.delete();
+    else folder.unpackTabs();
+    Undo.record(win, `Delete folder ${name}`, undo);
+    this.#host.toast(closeTabs ? `Deleted "${name}" and closed ${count} ${count === 1 ? "tab" : "tabs"}. u undoes it.` : `Deleted "${name}". Its tabs stay. u undoes it.`);
+  }
+
   #close(count) {
     const win = this.#win;
     const rows = this.#targets(count);
     const tabs = rows.filter(isTab);
     if (!tabs.length) {
-      this.#host.toast(isFolder(this.#at) ? "x closes tabs. Delete a folder from its actions (a)." : "Nothing to close");
+      if (isFolder(this.#at) && !this.#selected.size) this.#askDelete(this.#at);
+      else this.#host.toast(rows.some(isFolder) ? "x closes tabs. Delete a folder by highlighting it alone." : "Nothing to close");
       return;
     }
     const undo = Undo.beforeClose(win, tabs);
