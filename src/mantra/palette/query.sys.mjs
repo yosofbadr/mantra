@@ -135,9 +135,9 @@ export function linksStartingWith(word) {
 // A site search for an engine from Firefox's list. site: a host, for
 // "search this site" with an engine that doesn't know the site (the
 // search gets "site:host" in front).
-export function engineLink(engine, site = null) {
+export function engineLink(engine, site = null, origin = null) {
   const alias = (engine.alias || engine.aliases?.[0] || "").replace(/^@/, "").toLowerCase();
-  return { keyword: alias, name: site ?? engine.name, kind: "engine", engine, site, user: true, needsArg: true };
+  return { keyword: alias, name: site ?? engine.name, kind: "engine", engine, site, origin, user: true, needsArg: true };
 }
 
 // The site a search goes to, so history can be narrowed to it.
@@ -170,6 +170,19 @@ export function fill(link, arg) {
   if (/\{clipboard\}/i.test(url)) url = url.replace(/\{clipboard\}/gi, encodeURIComponent(readClipboard()));
   url = url.replace(/%s/g, encodeURIComponent(arg)).replace(/%S/g, arg);
   return { url, postData: null };
+}
+
+// The site's main page, for a site search with no text.
+export function home(link) {
+  try {
+    if (link.origin) return `${link.origin}/`;
+    if (link.site) return `https://${link.site}/`;
+    const url = link.kind === "engine" ? link.engine.getSubmission("x")?.uri.spec : link.url;
+    const u = new URL(url);
+    return /^https?:$/.test(u.protocol) ? `${u.origin}/` : null;
+  } catch {
+    return null;
+  }
 }
 
 export function readClipboard() {

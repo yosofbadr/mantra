@@ -1,14 +1,15 @@
 """Compact palette (clean look) and site search.
 A: the palette opens as a bare bar; ↓ shows the list; typing shows one
    ranked list with no section titles, one line per row, a type word on the
-   right and keys only on the selected row. ⌘Y shows the preview.
+   right and keys only on the selected row. The preview shows; ⌘Y hides it.
 B: "y " turns into a YouTube chip; rows are the search, then YouTube
    pages from history; Backspace on empty removes the chip. Typing "you"
    and Tab also makes the chip.
 C: "⌘. s y" opens the palette with the chip; with text selected on the
    page it searches that text at once (blocked by the network guard, we
    only check the new tab's address). "⌘. s s" on a local page searches
-   that site with the default engine and "site:".
+   that site with the default engine and "site:". With no text, Enter
+   opens the site's main page.
 D: a confirm step is read-only; a pick that keeps its order still narrows.
 Screenshots: tools/shots/compact-bar.png, compact-list.png, compact-site.png.
 Test profile only, background, local server on 127.0.0.1 only."""
@@ -78,9 +79,9 @@ try:
     check("A keys show only on the selected row", all((k == "none") != x["cur"] for x in r for k in x["keys"]), r)
     check("A no section titles", pal("return p.querySelectorAll('.zp-sec').length") == 0)
     shot("compact-list")
-    check("A preview hidden", pal("return getComputedStyle(p.querySelector('.zp-prevbox')).display") == "none")
+    check("A the preview shows by default", pal("return getComputedStyle(p.querySelector('.zp-prevbox')).display") != "none")
     act("+" + META, "y", "-" + META); time.sleep(0.4)
-    check("A ⌘Y shows the preview", pal("return getComputedStyle(p.querySelector('.zp-prevbox')).display") != "none")
+    check("A ⌘Y hides the preview", pal("return getComputedStyle(p.querySelector('.zp-prevbox')).display") == "none")
     act("+" + META, "y", "-" + META); time.sleep(0.3)
     close()
 
@@ -113,6 +114,17 @@ try:
     close()
     leader("s", "s")
     check("C ⌘. s s searches this site", is_open() and chip() == "127.0.0.1", (is_open(), chip()))
+    r = rows()
+    check("C with no text the row opens the site", r and r[0]["t"] == "Open 127.0.0.1", r)
+    ex("""window.__k1Seen = []; window.__k1Listen = e => window.__k1Seen.push(e.target);
+      gBrowser.tabContainer.addEventListener('TabOpen', window.__k1Listen)""")
+    keys(ENTER, wait=0.3)
+    home = wait_for(lambda: ex("const t = window.__k1Seen.at(-1); return t ? t.linkedBrowser.currentURI.spec : ''") == BASE + "/" and BASE + "/", 4)
+    ex("gBrowser.tabContainer.removeEventListener('TabOpen', window.__k1Listen)")
+    check("C Enter with no text opens the site's main page", home and not is_open(), (ex("return window.__k1Seen.map(t => t.linkedBrowser.currentURI.spec)"), is_open()))
+    ex("const t = window.__k1Seen.at(-1); if (t?.isConnected) gBrowser.removeTab(t)"); time.sleep(0.3)
+    ex("gBrowser.selectedBrowser.focus()"); time.sleep(0.3)
+    leader("s", "s")
     typ("yarn")
     r = rows()
     check("C its row names the site", r and r[0]["t"] == 'Search 127.0.0.1 for "yarn"', r)

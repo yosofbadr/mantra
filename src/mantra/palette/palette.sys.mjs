@@ -3,7 +3,7 @@
 // bookmarks in one list. Enter runs the main action, Cmd+Enter the second,
 // Cmd+K (or → at the end of the text) lists every action for the row.
 // Two looks: "clean" (a compact bar that grows a one-line-per-row list as
-// you type; preview on ⌘Y) and "terminal" (large split view,
+// you type; preview on the right, ⌘Y hides it) and "terminal" (large split view,
 // monospace).
 // No network code. Text from pages (titles, URLs) only ever goes into
 // textContent, never into markup.
@@ -17,6 +17,7 @@ import * as Ops from "../ops.sys.mjs";
 import * as Browse from "../browse.sys.mjs";
 import * as Undo from "../undo.sys.mjs";
 import * as Tidy from "../tidy.sys.mjs";
+import { DESCRIPTIONS } from "../descriptions.sys.mjs";
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -47,6 +48,8 @@ const TONES = {
   Automation: "#d946ef",
 };
 const NEUTRAL_TONE = "#71717a";
+// Clean look: the preview pane shows unless you hide it with ⌘Y.
+const PREVIEW_PREF = "mantra.palette.preview";
 const PLACES_DELAY_MS = 60;
 const THUMB_WIDTH = 360;
 const MINUTE_MS = 60000;
@@ -59,20 +62,6 @@ const ago = Browse.ago;
 
 function shortUrl(url) {
   return url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
-}
-
-// What a row shows under its title: just the site. The full address stays
-// in the preview, and search still matches it.
-function siteOf(url) {
-  try {
-    const u = new URL(url);
-    if (u.protocol === "http:" || u.protocol === "https:") return u.hostname.replace(/^www\./, "");
-    if (u.protocol === "about:") return url.replace(/[?#].*$/, "");
-    if (u.protocol === "data:") return "";
-    return u.protocol.replace(/:$/, "");
-  } catch {
-    return shortUrl(url);
-  }
 }
 
 function usageUrl(url) {
@@ -103,7 +92,7 @@ class Palette {
   #quickTimer = 0;
   #tabIds = new WeakMap();
   #nextTabId = 1;
-  #preview = false; // clean look: preview pane shown (⌘Y)
+  #preview = Services.prefs.getBoolPref(PREVIEW_PREF, true); // clean look: preview pane shown (⌘Y)
 
   constructor(win, host) {
     this.#win = win;
@@ -149,8 +138,8 @@ class Palette {
   // Site search with a Firefox engine, from "s <letter>" and "s s". With
   // text (the page's selection) the search runs at once. site: a host for
   // engines that don't know the site ("site:host" goes in front).
-  searchWith(engine, { site = null, text = "" } = {}) {
-    const link = Query.engineLink(engine, site);
+  searchWith(engine, { site = null, origin = null, text = "" } = {}) {
+    const link = Query.engineLink(engine, site, origin);
     if (text) {
       const filled = Query.fill(link, text);
       if (filled) Sources.openUrl(this.#win, filled.url, "tab", filled.postData);
@@ -435,10 +424,10 @@ class Palette {
     } else {
       item = { kind: "opt", glyph: "›", actions: () => [] };
     }
-    for (const field of ["title", "sub", "glyph", "icon", "acc", "color", "kind", "danger", "chord", "ws", "pv"]) {
+    for (const field of ["title", "sub", "subText", "glyph", "icon", "acc", "color", "kind", "danger", "chord", "ws", "pv"]) {
       if (row[field] !== undefined) item[field] = row[field];
     }
-    if (row.sub !== undefined) delete item.subText;
+    if (row.sub !== undefined && row.subText === undefined) delete item.subText;
     item.key = row.key ?? (row.tab ? item.key : `opt:${row.title}`);
     item.usage = row.usage ?? (row.tab ? item.usage : null);
     if (row.actions) {
@@ -518,6 +507,7 @@ class Palette {
 
   #togglePreview() {
     this.#preview = !this.#preview;
+    Services.prefs.setBoolPref(PREVIEW_PREF, this.#preview);
     this.#render();
   }
 
@@ -558,7 +548,7 @@ class Palette {
       kind: "tab",
       title: tab.label || url,
       sub: shortUrl(url),
-      subText: siteOf(url),
+      subText: Sources.siteOf(url),
       icon: Sources.iconForTab(win, tab),
       glyph: "▭",
       acc: current ? `current · ${place}` : place,
@@ -687,7 +677,7 @@ class Palette {
       kind,
       title: row.title || shortUrl(row.url),
       sub: shortUrl(row.url),
-      subText: siteOf(row.url),
+      subText: Sources.siteOf(row.url),
       icon: Sources.pageIcon(row.url),
       glyph: row.bookmarked ? "★" : "◷",
       acc: row.bookmarked ? "bookmark" : ago(row.lastVisit),
@@ -837,8 +827,10 @@ class Palette {
   #linkItem({ link, arg }, chip = false) {
     const win = this.#win;
     const ready = !!arg || !link.needsArg;
+    // A chip with no text yet: Enter opens the site's main page.
+    const home = chip && !ready ? Query.home(link) : null;
     const title = !ready
-      ? chip ? `Type to search ${link.name}` : `Search ${link.name}`
+      ? chip ? (home ? `Open ${link.name}` : `Type to search ${link.name}`) : `Search ${link.name}`
       : link.needsArg
         ? `Search ${link.name} for "${arg}"`
         : arg ? `${link.name}: ${arg}` : `Open ${link.name}`;
@@ -854,15 +846,14 @@ class Palette {
       link,
       chip: !ready && !chip ? link : null,
       title,
-      sub: chip ? "" : sub,
+      sub: chip ? (home ? "or type to search" : "") : sub,
       glyph: "↗",
       icon: link.kind === "bookmark" && /^https?:/.test(link.url) ? Sources.pageIcon(link.url) : "",
       acc: link.keyword,
       pv: {
         title: link.name,
-        url: link.kind === "bookmark" ? link.url : "",
-        meta: [["Keyword", link.keyword], ["Kind", link.kind === "bookmark" ? "Bookmark keyword" : "Search engine alias"],
-          ["Note", "Sent to the site only when you pick this row."]],
+        url: home ?? (link.kind === "bookmark" ? link.url : ""),
+        meta: [["Keyword", link.keyword]],
       },
       actions: () => ready
         ? [
@@ -874,7 +865,13 @@ class Palette {
               if (filled) this.#toastError(Query.openGlance(win, filled.url));
             }),
           ]
-        : chip ? [] : [A(`Search ${link.name}`, () => this.#setEngine(link), { hint: "↵", keep: true })],
+        : home
+          ? [
+              A(`Open ${link.name}`, () => Sources.openUrl(win, home, "tab"), { hint: "↵" }),
+              A("Open in this tab", () => Sources.openUrl(win, home, "current"), { hint: "⌘↵" }),
+              A("Open in split view", () => Sources.openUrl(win, home, "split")),
+            ]
+          : chip ? [] : [A(`Search ${link.name}`, () => this.#setEngine(link), { hint: "↵", keep: true })],
     };
   }
 
@@ -2049,6 +2046,8 @@ class Palette {
       // Only what helps you use it: the keys and the alias. The group is
       // already on the row.
       pv.append(this.#icon(item, "zp-bigicon"), m("div", "zp-pv-title", item.title));
+      const desc = DESCRIPTIONS[item.command?.id];
+      if (desc) pv.appendChild(m("div", "zp-pv-desc", desc));
       if (item.chord) {
         const keys = m("dd");
         for (const part of item.chord) keys.appendChild(m("kbd", "", part));
@@ -2071,7 +2070,6 @@ class Palette {
     } else if (item.kind === "web") {
       pv.append(this.#icon(item, "zp-bigicon"), m("div", "zp-pv-title", item.query));
       add("Engine", item.engineName);
-      add("Note", "Sent to the search engine only when you pick this row.");
     } else if (item.pv) {
       pv.append(this.#icon(item, "zp-bigicon"), m("div", "zp-pv-title", item.pv.title ?? item.title));
       if (item.pv.url) pv.appendChild(m("div", "zp-pv-url", item.pv.url));

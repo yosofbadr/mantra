@@ -276,11 +276,11 @@
 
   // Site search: selected text on the page is searched at once, otherwise
   // the palette opens with the engine as a chip.
-  async function searchWith(engine, site = null) {
+  async function searchWith(engine, site = null, origin = null) {
     const answer = await Page.request(gBrowser.selectedTab, { op: "selection" }).catch(() => null);
     endChord();
     clearSpace();
-    getPalette().searchWith(engine, { site, text: answer?.text ?? "" });
+    getPalette().searchWith(engine, { site, origin, text: answer?.text ?? "" });
   }
 
   // The site's own engine if Firefox has one, else the default engine
@@ -297,7 +297,8 @@
     const own = await Query.engineForHost(host);
     const engine = own ?? (await Sources.defaultEngine());
     if (!engine) return;
-    await searchWith(engine, own ? null : host.replace(/^www\./, ""));
+    // The page's own scheme and port, so an empty search can go back home.
+    await searchWith(engine, own ? null : host.replace(/^www\./, ""), own ? null : gBrowser.currentURI.prePath);
   }
 
   // command.when: () => bool says whether it applies right now.

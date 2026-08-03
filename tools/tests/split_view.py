@@ -7,7 +7,8 @@ B: ⌘. w > > (one leader, two presses) makes this pane 10% wider; after a
    ⌘. w = makes the panes the same size again.
 C: with two tabs ⌘-clicked, ⌘. w s splits them top and bottom at once.
 D: ⌘. w g with fewer than 3 tabs ⌘-clicked does nothing but explain.
-E: a command's preview shows only keys (no "Used here", no "Id").
+E: a command's preview shows a one-line description and its keys (no
+   "Used here", no "Id"). The preview shows without ⌘Y.
 Test profile only, runs in the background. Tabs are data: pages (no
 network). Closes only its own tabs."""
 import os, sys
@@ -106,10 +107,11 @@ try:
 
     cmdk(); wait_for(is_open)
     typ(">split side by side", wait=0.6)
-    act("+" + META, "y", "-" + META); time.sleep(0.4)
     terms = ex("return [...document.querySelectorAll('#zl-pal .zp-prevbox dt')].map(d => d.textContent)")
     check("E command preview shows keys only", "Keys" in terms and "Used here" not in terms and "Id" not in terms and "Group" not in terms, terms)
-    act("+" + META, "y", "-" + META); time.sleep(0.3)
+    desc = ex("return document.querySelector('#zl-pal .zp-prevbox .zp-pv-desc')?.textContent ?? ''")
+    check("E command preview says what the command does", len(desc) > 10, desc)
+    shot("preview-command")
     close()
 finally:
     close()

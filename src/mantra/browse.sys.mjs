@@ -101,6 +101,7 @@ export function closedTabRow(ctx, closed) {
     kind: "closed",
     title: closed.title,
     sub: shortUrl(closed.url),
+    subText: closed.url ? Sources.siteOf(closed.url) : "",
     icon: closed.image || (closed.url ? Sources.pageIcon(closed.url) : undefined),
     glyph: "↺",
     acc: ago(closed.closedAt),

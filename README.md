@@ -59,7 +59,7 @@ Each Quick Split part can be an open tab, a URL, a quicklink, a history page or 
 | `⌘K` or `→` | Actions for the selected row |
 | `↓` in the empty bar | Show recent items |
 | `Tab`, `⇧`-click | Mark a row. With marks, Enter opens bulk actions. On a site search row, `Tab` sets the chip instead. |
-| `⌘Y` | Show or hide the preview pane |
+| `⌘Y` | Hide or show the preview pane (shown by default) |
 | `⌘A` | Mark or clear every tab in the results |
 | `⌘⇧C` | Copy the results (or the marked tabs) as a Markdown list |
 | `⌘⇧⌫` | Delete the selected history entry |

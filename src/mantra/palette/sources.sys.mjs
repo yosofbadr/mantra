@@ -253,3 +253,17 @@ export async function snapshot(tab, width) {
     return null;
   }
 }
+
+// What a row shows under its title: just the site. The full address stays
+// in the preview, and search still matches it.
+export function siteOf(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol === "http:" || u.protocol === "https:") return u.hostname.replace(/^www\./, "");
+    if (u.protocol === "about:") return url.replace(/[?#].*$/, "");
+    if (u.protocol === "data:") return "";
+    return u.protocol.replace(/:$/, "");
+  } catch {
+    return url;
+  }
+}
