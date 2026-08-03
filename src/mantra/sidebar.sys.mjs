@@ -80,7 +80,7 @@ export class BrowseMode {
   #observer = null;
   #listeners = null;
 
-  // host: { toast(text), run(id), openActions(tabs), keysFor(id) }
+  // host: { toast(text), run(id), openActions(tabs), keysFor(id), numbers() }
   constructor(win, host) {
     this.#win = win;
     this.#doc = win.document;
@@ -222,6 +222,11 @@ export class BrowseMode {
     this.#frame = this.#win.requestAnimationFrame(() => this.#refresh());
   }
 
+  // Draw again, after a setting changed.
+  redraw() {
+    this.#schedule();
+  }
+
   #refresh() {
     if (!this.#active) return;
     this.#rows = this.#computeRows();
@@ -292,13 +297,14 @@ export class BrowseMode {
     this.#index = hi;
     const keep = new Set();
     const numbered = new Set();
+    const numbers = this.#host.numbers?.() ?? true;
     this.#rows.forEach((row, i) => {
       keep.add(row);
       this.#touched.add(row);
       this.#flag(row, HL, i === hi);
       this.#flag(row, SEL, this.#selected.has(row));
       this.#flag(row, YANK, this.#yanked.includes(row));
-      const box = numberBox(row);
+      const box = numbers ? numberBox(row) : null;
       if (box) {
         const text = i === hi ? String(i + 1) : String(Math.abs(i - hi));
         if (box.getAttribute(REL) !== text) box.setAttribute(REL, text);

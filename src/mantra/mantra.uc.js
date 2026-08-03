@@ -34,6 +34,7 @@
   const Sidebar = ChromeUtils.importESModule(`${BASE}sidebar.sys.mjs`);
   const ArrangeModule = ChromeUtils.importESModule(`${BASE}arrange.sys.mjs`);
   const CheatSheetModule = ChromeUtils.importESModule(`${BASE}cheatsheet.sys.mjs`);
+  const SettingsModule = ChromeUtils.importESModule(`${BASE}settings.sys.mjs`);
   const HTML = "http://www.w3.org/1999/xhtml";
   const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "OS", "AltGraph"]);
   const TEXT_ELEMENTS = new Set(["input", "textarea", "search-textbox", "moz-input-box", "moz-input-search"]);
@@ -77,6 +78,7 @@
       toast: text => toast(text),
       run: id => helpers.run(id),
       keysFor: id => helpers.keysFor(id),
+      numbers: () => Config.getConfig().tabNumbers,
       openActions: tabs => {
         endChord();
         clearSpace();
@@ -174,6 +176,12 @@
       await Config.setConfigValue("vim", on);
       toast(on ? "Vim layer on. Space is a leader." : "Vim layer off");
     },
+    async toggleTabNumbers() {
+      const on = !Config.getConfig().tabNumbers;
+      await Config.setConfigValue("tabNumbers", on);
+      toast(on ? "Tab numbers on" : "Tab numbers off");
+    },
+    settings: () => openSettings(),
     async toggleTheme() {
       const next = Config.getConfig().theme === "clean" ? "terminal" : "clean";
       await Config.setConfigValue("theme", next);
@@ -359,8 +367,27 @@
     clearSpace();
     palette?.close({ restore: false });
     if (arrange?.active) arrange.close();
+    settings?.close();
     cheat ??= new CheatSheetModule.CheatSheet(window, { theme: () => Config.getConfig().theme, sections: cheatSections });
     cheat.toggle();
+  }
+
+  // Settings card: the config's simple values (settings.sys.mjs).
+  let settings = null;
+
+  function openSettings() {
+    endChord();
+    clearSpace();
+    palette?.close({ restore: false });
+    if (arrange?.active) arrange.close();
+    cheat?.close();
+    settings ??= new SettingsModule.Settings(window, {
+      theme: () => Config.getConfig().theme,
+      pretty: text => prettyShortcut(text),
+      toast: text => toast(text),
+      openConfig: () => helpers.openConfig(),
+    });
+    settings.open();
   }
 
   const PALETTE_KEYS = [
@@ -1159,6 +1186,12 @@
       consume(event);
       return;
     }
+    // The settings card takes plain keys, and every key while it records a
+    // shortcut.
+    if (settings?.active && settings.handleKey(event)) {
+      consume(event);
+      return;
+    }
     const target = event.originalTarget;
     // Keys aimed at a page. The child actor handles those.
     if (!target || target.localName === "browser" || target.ownerDocument !== document) return;
@@ -1266,6 +1299,7 @@
       if (topic === Config.CHANGED_TOPIC) {
         buildTree();
         scheduleSnapshots();
+        if (browse?.active) browse.redraw();
       }
       else if (topic === "browser-search-engine-modified") loadEngines();
     },
@@ -1302,6 +1336,7 @@
     endChord();
     browse?.leave({ focusPage: false });
     palette?.close({ restore: false });
+    settings?.close();
     unhookNewTab();
     root.removeEventListener("keydown", onKeyDown, true);
     root.removeEventListener("keyup", onKeyUp, true);

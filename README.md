@@ -84,7 +84,7 @@ Bulk tab changes can be undone: close, move to workspace, folder changes, pin, m
 | `Tab` workspaces | `]` `[` next and previous, `1`–`9` by number, `n` new, `s` switch, `r` rename, `d` delete, … |
 | `w` split view | `v` side by side, `s` top and bottom, `g` grid, `>` `<` wider and narrower, `+` `-` taller and shorter, `=` even sizes, `a` arrange on a grid, `r` rotate, `f` flip, `d` off, … |
 | `z` folders | `n` new, `a` add, `x` take out, `r` rename, `u` unpack, `d` delete, `w` to workspace, … |
-| `u` interface | `c` compact, `b` show or hide the sidebar, `s` sidebar side, `f` full screen, `T` Mantra theme, `v` vim layer, `o` open config, `r` reload config, … |
+| `u` interface | `c` compact, `b` show or hide the sidebar, `s` sidebar side, `f` full screen, `,` settings, `n` tab numbers, `T` Mantra theme, `v` vim layer, `o` open config, `r` reload config, … |
 | `y` copy | `y` URL, `m` Markdown link, `t` title, `h` site name, `a` a link on screen (hints) |
 | `p` page | `f` click (hints), `F` new tab, `b` background tab, `i` text field, `v` visual mode, `/` find, `]` `[` next and previous page, `u` up one level, `U` site home, `r` reload, `p` pass keys to the page, `-` `=` `0` video speed |
 | `g` go to | `p` parent tab, `c` child tabs, `s` sibling tabs, `d` other tabs with this page, `j` jump list, `m` marks, `M` mark this tab, `0` first tab, `$` last tab |
@@ -153,7 +153,7 @@ The chord menu lists every key, and the palette shows the chord of the selected 
 
 ## Sidebar browse mode
 
-`⌘. e` moves the keys to the sidebar. A highlight starts on the current tab, and each row shows how far it is from the highlight, so `3j` is easy to read off. The highlighted row shows its position instead. Moving the highlight doesn't switch tabs. A box at the bottom shows where you are, what is selected and the main keys.
+`⌘. e` moves the keys to the sidebar. A highlight starts on the current tab, and each row shows how far it is from the highlight, so `3j` is easy to read off. The highlighted row shows its position instead. `⌘. u n` or the `tabNumbers` setting hides the numbers. Moving the highlight doesn't switch tabs. A box at the bottom shows where you are, what is selected and the main keys.
 
 | Key | Action |
 |---|---|
@@ -218,11 +218,14 @@ Chains, quickmarks and URL rules live in `mantra.json`. The palette writes them 
 
 ## Config
 
+**Settings** (`⌘. u ,`, or "Settings" in the palette) shows the simple values below on one card. `j` `k` move, `←` `→` or `Enter` change a value, `⌫` puts back the default, and `Enter` on Leader or Palette records a new shortcut. Each change is saved to the file at once. The last row opens the file for chords, aliases, chains, quickmarks and rules.
+
 `<profile>/chrome/mantra.json`. A missing file means defaults. "Reload Mantra config" (`⌘. u r`) re-reads it. Mantra won't overwrite a file that isn't valid JSON. It shows a toast instead.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `theme` | `"clean"` | `"clean"` or `"terminal"` |
+| `tabNumbers` | `true` | Relative numbers beside the rows in sidebar browse mode |
 | `leader` | `"Cmd+."` | Chord leader |
 | `palette` | `"Cmd+K"` | Palette shortcut. `""` turns it off. |
 | `menuDelay` | `400` | Milliseconds before the chord menu appears |
@@ -294,6 +297,8 @@ src/mantra/
   pagekeys.sys.mjs      page keys inside the page: scrolling, hints, visual mode
   automation.sys.mjs    chains, chain recording, quickmarks, URL rules
   sidebar.sys.mjs       sidebar browse mode
+  cheatsheet.sys.mjs    the cheat sheet card
+  settings.sys.mjs      the settings card
   actors/               page-side keys and page lists (child), trust check (parent)
   palette/              palette UI, data sources, filters, query syntax,
                         fuzzy match, usage counts, CSS
