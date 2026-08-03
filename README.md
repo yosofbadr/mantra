@@ -162,6 +162,7 @@ The chord menu lists every key, and the palette shows the chord of the selected 
 | `gg` `G`, `12G` | First row, last row, row 12 |
 | `Enter`, `o` | Go to the tab and leave. On a folder: open or close it. |
 | `l` `→` | Show the tab and stay. On a folder: open it, or step into it. |
+| `r`, `3r` | Load the tab in the background and stay on the tab you're on. A loaded tab reloads. Works on the selected tabs, a count, or a folder's tabs. |
 | `h` `←` | Close the folder, or go to the folder this tab is in |
 | `H` `L` | Previous and next workspace |
 | `v`, `J` `K` | Select the row, select while moving |

@@ -2,7 +2,7 @@
 // with keys, like a file tree. j and k move a highlight (counts
 // work as in vim: 4j), relative numbers show how far each row is, and keys
 // act on the highlighted row or on the rows you selected. Enter opens the
-// tab, Esc goes back to the tab you started on.
+// tab, r loads it without leaving, Esc goes back to the tab you started on.
 // No network code.
 
 import * as Ops from "./ops.sys.mjs";
@@ -368,7 +368,7 @@ export class BrowseMode {
     if (this.#pending) parts.push({ g: "g…", z: "z…", m: "mark: type a letter", "'": "go to mark: type a letter" }[this.#pending]);
     const hints = this.#help
       ? ["j k move, 4j moves 4", "gg G first and last", "↵ open", "l open folder or show tab", "h close folder or go to it",
-        "H L workspace", "v select, J K select while moving", "x close", "y p P move tabs", "a actions",
+        "H L workspace", "v select, J K select while moving", "x close", "r load or reload, stay here", "y p P move tabs", "a actions",
         "u undo", "m ' marks", "zM zR close or open all folders", "/ search tabs", "⇥ preview", "Esc back"]
       : ["j k move", "↵ open", "v select", "x close", "y p move", "a actions", "⇥ preview", "? keys", "Esc back"];
     hud.textContent = "";
@@ -555,6 +555,7 @@ export class BrowseMode {
       case "L": this.#workspace(1); return true;
       case "v": this.#toggleSelect(); break;
       case "x": this.#close(count); return true;
+      case "r": this.#load(count); break;
       case "y": this.#yank(); break;
       case "p": this.#paste("after"); return true;
       case "P": this.#paste("before"); return true;
@@ -701,6 +702,38 @@ export class BrowseMode {
 
   // x: close the selected tabs, or `count` tabs from the highlight down.
   // Folders are skipped. u (or the undo chord) brings them back.
+  // r: load the tabs in the background and keep browsing. A tab that is
+  // already loaded reloads. A folder loads the tabs in it.
+  #load(count) {
+    const tabs = this.#targets(count).flatMap(row => (isFolder(row) ? Ops.folderTabs(row) : isTab(row) ? [row] : []));
+    if (!tabs.length) return;
+    const { gBrowser } = this.#win;
+    for (const tab of tabs) {
+      this.#thumbs.delete(tab);
+      gBrowser.reloadTab(tab);
+    }
+    this.#selected.clear();
+    this.#refreshWhenLoaded(tabs);
+  }
+
+  // Redraws the preview once the highlighted tab has finished loading.
+  #refreshWhenLoaded(tabs) {
+    const win = this.#win;
+    const started = Date.now();
+    const check = () => {
+      if (!this.#active || !tabs.includes(this.#at)) return;
+      const tab = this.#at;
+      if (live(tab) && (tab.hasAttribute("busy") || tab.hasAttribute("pending")) && Date.now() - started < 8000) {
+        win.setTimeout(check, 300);
+        return;
+      }
+      this.#thumbs.delete(tab);
+      this.#previewRow = null;
+      this.#schedulePreview();
+    };
+    win.setTimeout(check, 300);
+  }
+
   #close(count) {
     const win = this.#win;
     const rows = this.#targets(count);
