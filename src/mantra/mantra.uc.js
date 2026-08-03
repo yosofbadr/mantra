@@ -396,6 +396,7 @@
     [["↵"], "Run or open"],
     [["⌘↵"], "Second action"],
     [["⌃↵"], "Run and keep the palette open"],
+    [["⇧↵"], "Search the web for the text"],
     [["⌘K"], "Actions for the row (or →)"],
     [["⇥"], "Mark a row"],
     [["⌘Y"], "Show or hide the preview"],

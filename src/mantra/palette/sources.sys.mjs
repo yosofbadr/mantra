@@ -153,6 +153,26 @@ export async function defaultEngine() {
   return engine;
 }
 
+// True for a results page of an installed search engine, such as an old
+// Google search in history.
+export function isSearchPage(url) {
+  for (const service of [Services.search, searchService()]) {
+    try {
+      if (service?.parseSubmissionURL?.(url)?.engine) return true;
+    } catch {}
+  }
+  return false;
+}
+
+// The site name without "www.", or "" when the URL has none.
+export function hostOf(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 // The engine read last time, so results can show its name without waiting.
 export function cachedEngine() {
   return engine;

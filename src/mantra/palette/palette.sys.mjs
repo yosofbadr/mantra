@@ -236,6 +236,12 @@ class Palette {
       if (item?.row?.visits && (item.kind === "hist" || item.kind === "book")) this.#deleteHistory(item.row.url);
       return true;
     }
+    // Shift+Enter searches the web for the text, whatever row is picked.
+    if (key === "Enter" && event.shiftKey && !meta && !this.#actions && view.root && view.query.trim()) {
+      const item = view.engine ? this.#results.flat[0] : this.#webItem(view.query.trim());
+      if (item) this.#exec(item, item.actions()[0]);
+      return true;
+    }
     if (key === "Enter") {
       if (this.#actions) this.#runAction(this.#actionList()[this.#actions.cursor]);
       else if (this.#markedTabs().length && !meta) this.#openActions();
@@ -1051,7 +1057,7 @@ class Palette {
       for (const item of [...closed.tabs, ...closed.windows]) {
         const found = match(query, item.title, item.sub || "");
         // In the main search, a closed tab ranks below open tabs and commands.
-        if (found) scored.push({ group: "Recently closed", score: found.score + (scope ? 0 : -2), loose: found.loose, item: { ...item, positions: found.positions } });
+        if (found) scored.push({ group: "Recently closed", score: found.score + (scope ? 0 : -2), loose: found.loose, place: true, url: item.pv?.url, item: { ...item, positions: found.positions } });
       }
     }
     // "about:pro" lists matching about: pages.
@@ -1069,11 +1075,14 @@ class Palette {
     if (want("hist") || want("book")) {
       for (const row of this.#placesFor(query, scope)) {
         if (openUrls.has(usageUrl(row.url))) continue;
+        // Old search result pages repeat the web search row. A history
+        // scope still lists them.
+        if (!scope && Sources.isSearchPage(row.url)) continue;
         const item = this.#placeItem(row);
         // Places finds rows our matcher doesn't; those count as loose.
         const found = match(query, item.title, row.url) ?? { score: 1, positions: [], loose: true };
         const score = found.score + Math.log2(row.visits + 1) + (row.bookmarked ? 2 : 0) + Usage.bonus(item.usage) + fav(item.usage);
-        scored.push({ group: row.bookmarked ? "Bookmarks" : "History", score, loose: found.loose, item: { ...item, positions: found.positions } });
+        scored.push({ group: row.bookmarked ? "Bookmarks" : "History", score, loose: found.loose, place: true, url: row.url, bookmarked: row.bookmarked, item: { ...item, positions: found.positions } });
       }
     }
     scored.sort((a, b) => b.score - a.score);
@@ -1083,11 +1092,24 @@ class Palette {
     const top = syntax.top ? [syntax.top] : url ? [this.#urlItem(url)] : [];
     const web = scope ? null : this.#webItem(query.trim());
     const hits = scored.slice(0, 40);
-    // The web search goes above every hit that isn't a sure match: the tab
-    // you're on (switching to it does nothing), and with two or more words,
-    // a hit where some word only matched as scattered letters.
-    const words = query.trim().split(/\s+/).length;
-    const sure = hit => !hit.current && (words < 2 || !hit.loose);
+    // The web search goes above every hit that isn't a sure match, as in
+    // Firefox's address bar: what you typed is searched unless it clearly
+    // names a place.
+    // - Never the tab you're on (switching to it does nothing).
+    // - Tabs, commands, workspaces: with two or more words, every word must
+    //   match whole, not as scattered letters.
+    // - History, bookmarks, closed tabs: one word that starts part of the
+    //   site name ("git" for github.com), or for a bookmark, its title.
+    const terms = query.trim().toLowerCase().split(/\s+/);
+    const words = terms.length;
+    const named = hit => {
+      if (words > 1) return false;
+      const host = Sources.hostOf(hit.url ?? "");
+      // Any part of the name but the ending: "sunsama" names app.sunsama.com.
+      if (host.split(".").slice(0, -1).some(part => part.startsWith(terms[0]))) return true;
+      return !!hit.bookmarked && (hit.item.title || "").toLowerCase().startsWith(terms[0]);
+    };
+    const sure = hit => !hit.current && (hit.place ? named(hit) : words < 2 || !hit.loose);
     let lead = 0;
     while (lead < hits.length && sure(hits[lead])) lead++;
     const items = [...top, ...syntax.sections.flatMap(s => s.items), ...hits.slice(0, lead).map(x => x.item)];

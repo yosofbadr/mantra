@@ -75,8 +75,12 @@ try:
     check("B toast counts them", toast().startswith(f"Copied {len(listed)} results"), (toast(), listed))
 
     # C. Cmd+Shift+Backspace deletes a history entry.
+    # A title match in history sits below the web search, so step down to it.
     st = search("exhistprobe")
-    check("C history row found, cursor on it", first(st).startswith(">hist | ExHistProbe"), st["rows"])
+    if first(st).startswith(">web"):
+        act(DOWN); time.sleep(0.4); st = ex(state)
+    cur = next((r for r in st["rows"] if r.startswith(">")), "")
+    check("C history row found, cursor on it", cur.startswith(">hist | ExHistProbe"), st["rows"])
     act("+" + META, "+" + SHIFT, BACKSPACE, "-" + SHIFT, "-" + META); time.sleep(1)
     gone = aex(f"""const {{ PlacesUtils }} = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
     return !(await PlacesUtils.history.fetch('{HIST}'));""")
