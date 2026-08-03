@@ -244,7 +244,17 @@ Assign keys, set aliases and add favorites from the palette, and it writes this 
 
 ## Status
 
-Built and tested in a separate test profile only. Nothing is installed in a daily profile yet.
+Everything here is tested in a separate test profile. Mantra runs as a local Sine mod.
+
+### Install
+
+Your profile needs [Sine](https://github.com/CosmoCreeper/Sine), which provides the `chrome/sine-mods` folder. Quit Zen, then run:
+
+```sh
+tools/install-profile.sh "$HOME/Library/Application Support/zen/Profiles/<profile>"
+```
+
+The script copies `src/mantra` into `chrome/sine-mods/mantra` and adds a local entry to `mods.json` with updates off. The script never touches your config in `chrome/mantra.json`. To update, pull and run the script again. It refuses to run while a Zen instance other than the test profile is open.
 
 | Contents | State |
 |---|---|
