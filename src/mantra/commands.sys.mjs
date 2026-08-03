@@ -13,6 +13,7 @@ import * as Tidy from "./tidy.sys.mjs";
 import * as Page from "./page.sys.mjs";
 import * as Automation from "./automation.sys.mjs";
 import * as Config from "./config.sys.mjs";
+import * as Tasks from "./tasks.sys.mjs";
 
 // Split resize step, in percent of the parent pane.
 const RESIZE_STEP = 5;
@@ -181,6 +182,7 @@ export const DEFAULT_KEYS = Object.freeze({
   "u 0": "page.zoomReset",
   "u t": "ui.themePicker",
   "u v": "mantra.vim",
+  "u a": "window.tasks",
   "u ,": "mantra.settings",
   "u n": "mantra.tabNumbers",
   "u T": "mantra.theme",
@@ -315,6 +317,86 @@ export function buildCommands(win, helpers) {
   // A command the page runs (pagekeys.sys.mjs). A count repeats it.
   const P = (id, label, group, extra = {}) => C(id, label, group, count => helpers.pageAction(id, count), extra);
   const has = id => () => !!win.document.getElementById(id);
+
+  // Tasks: one row per tab with its memory and CPU, busiest first, then
+  // Zen's own processes. Updates every 2 s while it is open.
+  const openTasks = async () => {
+    Tasks.forget();
+    let data = await Tasks.sample(win);
+    let byMemory = false;
+    const tick = async () => {
+      data = await Tasks.sample(win);
+    };
+    const GB = 1024 ** 3;
+    const stats = ({ mem, cpu }) => [
+      { text: Tasks.size(mem), cls: byMemory ? "main" : "" },
+      { text: Tasks.pct(cpu), cls: byMemory ? "" : "main" },
+      { bar: byMemory ? mem / (2 * GB) : (cpu ?? 0) / 50 },
+    ];
+    const refreshSoon = () => win.setTimeout(async () => {
+      await tick();
+      ui.refresh();
+    }, 400);
+    const unload = async t => {
+      if (!t) return;
+      const n = await Ops.unloadTabs(win, [t]);
+      toast(n ? `Unloaded "${t.label}"` : "Already unloaded");
+      refreshSoon();
+    };
+    const tabRow = ({ tab: t, mem, cpu, shared }) => ({
+      tab: t,
+      key: `task:${t.linkedPanel || t.label}`,
+      sub: [Sources.siteOf(Sources.tabUrl(t)), shared ? `shares a process with ${shared} ${shared === 1 ? "tab" : "tabs"}` : ""].filter(Boolean).join(" · "),
+      tag: t.hasAttribute("soundplaying") ? "playing" : undefined,
+      stats: stats({ mem, cpu }),
+      actions: [
+        { label: "Switch to tab", hint: "↵", run: () => Sources.switchToTab(win, t) },
+        { label: "Unload tab", hint: "⌘U", keep: true, run: () => unload(t) },
+        { label: "Reload tab", keep: true, run: () => (win.gBrowser.reloadTab(t), refreshSoon()) },
+        { label: "Close tab", keep: true, danger: true, run: () => {
+          const undo = Undo.beforeClose(win, [t]);
+          win.gBrowser.removeTab(t, { animate: true });
+          Undo.record(win, "Close tab", undo);
+          refreshSoon();
+        } },
+      ],
+    });
+    const GLYPH = { main: "Z", gpu: "▦", ext: "⧉", other: "⋯" };
+    const browserRow = row => ({
+      key: `task:${row.id}`,
+      title: row.title,
+      sub: row.sub,
+      glyph: GLYPH[row.id],
+      stats: stats(row),
+      actions: [{ label: "Open Firefox task manager", run: () => doCommand(win, "View:AboutProcesses") }],
+    });
+    const sorted = list => (byMemory ? [...list].sort((a, b) => b.mem - a.mem) : list);
+    ui.pick({
+      crumb: "Tasks",
+      placeholder: "Filter tabs…",
+      empty: "No loaded tabs match.",
+      filter: false,
+      sections: () => [
+        { title: "Tabs", rows: sorted(data.tabs).map(tabRow) },
+        { title: "Browser", rows: sorted(data.browser).map(browserRow) },
+      ],
+      note: () => {
+        const { total, unloaded } = data;
+        const parts = [`Zen ${Tasks.size(total.mem)}`, `CPU ${Tasks.pct(total.cpu)}`, `Graphics ${Tasks.pct(total.gpu)}`];
+        if (unloaded) parts.push(`${unloaded} unloaded`);
+        parts.push(`busiest by ${byMemory ? "memory" : "CPU"}`);
+        return parts.join(" · ");
+      },
+      live: { ms: 2000, tick },
+      keys: {
+        m: () => (byMemory = !byMemory),
+        u: item => unload(item?.tab),
+      },
+      hints: () => [["⌘M", byMemory ? "By CPU" : "By memory"], ["⌘U", "Unload"]],
+    });
+    // The first sample has no CPU % yet: a second one shortly after has.
+    refreshSoon();
+  };
 
   const canSplit = () => !tab().hasAttribute("zen-essential");
   // Splits the tabs you ⌘-clicked in the sidebar. With only this tab, asks
@@ -1338,7 +1420,8 @@ export function buildCommands(win, helpers) {
     D("window.reopen", "Reopen closed window", "Window", "History:UndoCloseWindow"),
     D("window.downloads", "Downloads", "Window", "Tools:Downloads"),
     D("window.addons", "Extensions and themes", "Window", "Tools:Addons"),
-    D("window.processes", "Task manager (memory and CPU per tab)", "Window", "View:AboutProcesses"),
+    C("window.tasks", "Tasks (memory and CPU per tab)", "Window", () => openTasks(), { flow: true }),
+    D("window.processes", "Firefox task manager (about:processes)", "Window", "View:AboutProcesses"),
     D("window.clearData", "Clear recent history…", "Window", "Tools:Sanitize"),
 
     // View

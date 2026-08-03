@@ -177,6 +177,7 @@ class Palette {
     if (!this.isOpen) return;
     clearTimeout(this.#placesTimer);
     this.#placesToken++;
+    this.#stopLive();
     this.#el.root.hidden = true;
     this.#actions = null;
     this.#setHighlight(null);
@@ -208,6 +209,12 @@ class Palette {
     // are left to the undo command, so Cmd+Z still undoes typing otherwise.
     if (meta && !event.shiftKey && key.toLowerCase() === "z" && Undo.last(this.#win)?.at >= this.#openedAt) {
       if (!event.repeat) this.#undo();
+      return true;
+    }
+    // Keys a step adds (⌘M in Tasks sorts by memory, for example).
+    if (meta && !event.shiftKey && !this.#actions && view.keys?.[key.toLowerCase()]) {
+      if (!event.repeat) view.keys[key.toLowerCase()](this.#current());
+      this.#render();
       return true;
     }
     // The bare bar has no row to run.
@@ -376,9 +383,19 @@ class Palette {
   //             a tab's row. trim: false shows the list without "Leave this
   //             tab out" (a preview, such as a new sort order). There is
   //             nothing to search, so the text field is read-only.
+  // A pick can also take:
+  //   sections(query) [{ title, rows }] instead of items, with headers.
+  //   live { ms, tick } redraws every ms while the step is on top, after
+  //             the async tick() fetches new data.
+  //   note()    a line of text under the input (totals, for example).
+  //   keys      { m: item => {} } ⌘ + letter runs it on the picked row.
+  //   hints     [["⌘M", "sort"]], or a function that returns them, shows
+  //             keys in the footer.
   // Every type takes crumb, placeholder and empty. A row is
   // { title, sub, glyph, icon, acc, color, tab, key, run, label, keep,
-  //   flow, danger, actions: [{ label, run, hint, keep, flow, danger }] }.
+  //   flow, danger, stats, actions: [{ label, run, hint, keep, flow, danger }] }.
+  // stats [{ text, cls, bar }] replaces acc with small columns on the right;
+  // bar (0 to 1) draws a meter.
   #stepView(spec) {
     const base = { crumb: spec.crumb, placeholder: spec.placeholder, empty: spec.empty ?? "Nothing here." };
     if (spec.type === "ask") {
@@ -414,8 +431,17 @@ class Palette {
         },
       };
     }
+    const extra = { live: spec.live, note: spec.note, keys: spec.keys, hints: spec.hints };
+    if (spec.sections) {
+      return {
+        ...base,
+        ...extra,
+        sections: query => spec.sections().map(sec => ({ title: sec.title, items: this.#filter(query, sec.rows.map(row => this.#rowItem(row)), spec.filter === false) })),
+      };
+    }
     return {
       ...base,
+      ...extra,
       items: query => {
         const rows = spec.items().map(row => this.#rowItem(row));
         return this.#filter(query, rows, spec.filter === false);
@@ -431,7 +457,7 @@ class Palette {
     } else {
       item = { kind: "opt", glyph: "›", actions: () => [] };
     }
-    for (const field of ["title", "sub", "subText", "glyph", "icon", "acc", "color", "kind", "danger", "chord", "ws", "pv"]) {
+    for (const field of ["title", "sub", "subText", "glyph", "icon", "acc", "color", "kind", "danger", "chord", "ws", "pv", "stats", "tag"]) {
       if (row[field] !== undefined) item[field] = row[field];
     }
     if (row.sub !== undefined && row.subText === undefined) delete item.subText;
@@ -1206,6 +1232,7 @@ class Palette {
     let result;
     if (view.root && view.engine) result = this.#engineResults(view.engine, view.query);
     else if (view.root) result = this.#rootResults(view.query, view.scope);
+    else if (view.sections) result = { sections: view.sections(view.query), empty: view.empty, headers: true };
     else result = { sections: [{ title: null, items: view.items(view.query) }], empty: view.empty };
     result.sections = result.sections.filter(s => s.items.length);
     result.flat = result.sections.flatMap(s => s.items);
@@ -1753,6 +1780,8 @@ class Palette {
     marks.hidden = true;
     const tip = m("span", "zp-tip", "↓ recent");
     head.append(lens, crumbs, scope, input, marks, count, tip);
+    const note = m("div", "zp-note");
+    note.hidden = true;
     const body = m("div", "zp-body");
     const listBox = m("div", "zp-listbox");
     const list = m("div", "zp-list");
@@ -1771,10 +1800,10 @@ class Palette {
     acts.append(actsTitle, actsList, actsInput);
     body.append(listBox, prevBox, acts);
     const foot = m("div", "zp-foot");
-    box.append(head, body, foot);
+    box.append(head, note, body, foot);
     root.append(back, box);
     this.#doc.documentElement.appendChild(root);
-    this.#el = { root, box, head, crumbs, scope, input, count, marks, listBox, list, prevBox, prev, acts, actsTitle, actsList, actsInput, foot };
+    this.#el = { root, box, head, note, crumbs, scope, input, count, marks, listBox, list, prevBox, prev, acts, actsTitle, actsList, actsInput, foot };
 
     input.addEventListener("input", () => this.#onInput());
     actsInput.addEventListener("input", () => {
@@ -1859,9 +1888,53 @@ class Palette {
       const text = view.query || !view.root ? this.#results.empty || "Nothing matches." : this.#results.empty;
       if (text) el.list.appendChild(this.#make("div", "zp-empty", text));
     }
-    this.#renderCursor();
+    // A step's note: a strip under the input, or the list's title in the
+    // terminal theme.
+    const note = view.note?.() ?? "";
+    el.note.hidden = !note;
+    el.note.textContent = note;
+    if (note && theme === "terminal") el.listBox.dataset.title = note;
+    this.#renderCursor(this.#scrollOnRender);
     this.#renderActions();
     this.#renderMarks();
+    this.#syncLive();
+  }
+
+  // Section: live steps (Tasks)
+
+  #live = null; // { view, timer }
+  #scrollOnRender = true;
+
+  #syncLive() {
+    const view = this.#view();
+    if (this.#live?.view === view) return;
+    this.#stopLive();
+    if (!view?.live) return;
+    const live = { view, timer: null, busy: false };
+    live.timer = this.#win.setInterval(async () => {
+      if (!this.isOpen || this.#view() !== view) return this.#stopLive();
+      if (live.busy || this.#actions) return;
+      live.busy = true;
+      try {
+        await view.live.tick();
+      } catch (error) {
+        console.error("[mantra] live step failed", error);
+      }
+      live.busy = false;
+      if (!this.isOpen || this.#view() !== view || this.#actions) return;
+      // A redraw keeps the scroll where you left it.
+      const top = this.#el.list.scrollTop;
+      this.#scrollOnRender = false;
+      this.#render();
+      this.#scrollOnRender = true;
+      this.#el.list.scrollTop = top;
+    }, view.live.ms);
+    this.#live = live;
+  }
+
+  #stopLive() {
+    if (this.#live) this.#win.clearInterval(this.#live.timer);
+    this.#live = null;
   }
 
   #row(item, index) {
@@ -1886,6 +1959,21 @@ class Palette {
         const keys = this.#make("span", "zp-keys");
         for (const part of item.chord) keys.appendChild(this.#make("kbd", "", part));
         acc.appendChild(keys);
+      }
+    } else if (item.stats) {
+      acc.classList.add("zp-stats");
+      if (item.tag) acc.appendChild(this.#make("span", "zp-tag", item.tag));
+      for (const stat of item.stats) {
+        if (stat.bar === undefined) {
+          acc.appendChild(this.#make("span", `zp-stat ${stat.cls ?? ""}`, stat.text));
+          continue;
+        }
+        const bar = this.#make("span", "zp-meter");
+        const fill = this.#make("i");
+        fill.style.width = `${Math.round(Math.min(1, Math.max(0, stat.bar)) * 100)}%`;
+        if (stat.bar >= 0.5) fill.classList.add("hot");
+        bar.appendChild(fill);
+        acc.appendChild(bar);
       }
     } else if (item.chord) {
       for (const part of item.chord) acc.appendChild(this.#make("kbd", "", part));
@@ -1996,6 +2084,7 @@ class Palette {
       };
       if (primary) hint("↵", primary.toLowerCase());
       if (secondary) hint("⌘↵", secondary.toLowerCase());
+      for (const [keys, text] of this.#hints()) hint(keys, text);
       hint("⌘K", "actions");
       hint("esc", "back");
       hint("⌃n ⌃p", "move");
@@ -2014,9 +2103,19 @@ class Palette {
       foot.appendChild(span);
       foot.appendChild(m("span", "zp-vr"));
     }
+    for (const [keys, text] of this.#hints()) {
+      const span = m("span", "zp-hint", text);
+      span.appendChild(m("kbd", "", keys));
+      foot.appendChild(span);
+    }
     const button = m("span", "zp-actbtn", "Actions");
     button.append(m("kbd", "", "⌘"), m("kbd", "", "K"));
     foot.appendChild(button);
+  }
+
+  #hints() {
+    const hints = this.#view()?.hints;
+    return (typeof hints === "function" ? hints() : hints) ?? [];
   }
 
   #renderActions() {

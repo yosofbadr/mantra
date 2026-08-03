@@ -227,6 +227,7 @@ export const DESCRIPTIONS = {
   "window.reopen": "Reopens the browser window you closed most recently, with all its tabs.",
   "window.downloads": "Opens Firefox's Library window with the full list of your downloads.",
   "window.addons": "Opens the Add-ons Manager to install, turn off or remove extensions and themes.",
+  "window.tasks": "Lists every loaded tab with its memory and CPU, busiest first, then Zen itself, graphics and extensions. Updates every 2 seconds. ⌘M sorts by memory, ⌘U unloads the picked tab.",
   "window.processes": "Opens about:processes, which shows memory and CPU use for each tab and process.",
   "window.clearData": "Opens Firefox's dialog to clear history, cookies and cache for a time range you choose.",
 

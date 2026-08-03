@@ -137,6 +137,24 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
 #zl-pal.zl-clean .zp-brand { margin-inline-end: auto; color: var(--zp-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #zl-pal.zl-clean .zp-primary, .zl-clean .zp-actbtn { display: flex; align-items: center; gap: 6px; color: light-dark(#18181c, #e4e4ea); white-space: nowrap; }
 #zl-pal.zl-clean .zp-actbtn { cursor: pointer; }
+/* Steps with numbers on the right (Tasks): a note under the input, small columns and a meter. */
+#zl-pal.zl-clean .zp-note { flex: none; padding: 8px 16px; font-size: 12px; color: var(--zp-faint); border-bottom: 1px solid var(--zp-line);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+#zl-pal .zp-note[hidden] { display: none; }
+#zl-pal .zp-stat { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#zl-pal.zl-clean .zp-stats { gap: 10px; }
+#zl-pal.zl-clean .zp-stat { min-width: 64px; }
+#zl-pal.zl-clean .zp-stat.main { min-width: 44px; color: light-dark(#18181c, #e4e4ea); }
+#zl-pal.zl-clean .zp-meter { width: 46px; height: 4px; border-radius: 2px; background: var(--zp-tile); overflow: hidden; flex: none; }
+#zl-pal.zl-clean .zp-meter i { display: block; height: 100%; border-radius: 2px; background: var(--zp-acc-read); }
+#zl-pal.zl-clean .zp-meter i.hot { background: light-dark(#d9622b, #ff8a5c); }
+#zl-pal.zl-clean .zp-tag { font-size: 11px; padding: 1px 6px; border-radius: 5px; background: var(--zp-tile); color: var(--zp-dim); white-space: nowrap; }
+#zl-pal.zl-clean .zp-hint { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.zl-terminal .zp-note, .zl-terminal .zp-meter { display: none; }
+.zl-terminal .zp-stats { gap: 12px; }
+.zl-terminal .zp-stat { min-width: 56px; }
+.zl-terminal .zp-tag { color: var(--zp-dim); }
+.zl-terminal .zp-tag::before { content: "["; } .zl-terminal .zp-tag::after { content: "]"; }
 #zl-pal.zl-clean .zp-vr { width: 1px; height: 16px; background: var(--zp-line); }
 #zl-pal.zl-clean .zp-acts { position: absolute; right: 8px; bottom: 8px; width: 300px; max-height: calc(100% - 16px);
   background: light-dark(#fff, #24242b); border: 1px solid light-dark(rgba(0, 0, 0, .12), rgba(255, 255, 255, .12));
