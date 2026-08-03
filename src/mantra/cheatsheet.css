@@ -1,0 +1,57 @@
+/* Mantra cheat sheet (cheatsheet.sys.mjs). Same look as the clean palette. */
+
+#zl-cheat {
+  position: fixed; inset: 0; z-index: 2147482600; color-scheme: light dark;
+  --zc-acc: var(--zen-primary-color, #8aadf4);
+  --zc-acc-read: light-dark(color-mix(in oklab, var(--zc-acc) 75%, #000), color-mix(in oklab, var(--zc-acc) 40%, #fff));
+  --zc-text: light-dark(#18181c, #ededf2);
+  --zc-dim: light-dark(#4a4a52, #b4b4be);
+  --zc-faint: light-dark(#6e6e78, #8a8a95);
+  --zc-line: light-dark(rgba(0, 0, 0, .08), rgba(255, 255, 255, .07));
+  font: 13px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+#zl-cheat[hidden], #zl-cheat [hidden] { display: none !important; }
+#zl-cheat .zc-back { position: absolute; inset: 0; background: rgba(6, 6, 10, .22); }
+/* Centred on the whole window, sidebar included. */
+#zl-cheat .zc-card {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(1080px, calc(100vw - 48px)); max-height: min(780px, calc(100vh - 64px));
+  display: flex; flex-direction: column; overflow: hidden; color: var(--zc-text);
+  background: light-dark(rgba(248, 248, 250, .92), rgba(28, 28, 33, .9));
+  backdrop-filter: blur(30px) saturate(1.4);
+  border: 1px solid light-dark(rgba(0, 0, 0, .1), rgba(255, 255, 255, .1)); border-radius: 14px;
+  box-shadow: 0 0 0 .5px rgba(0, 0, 0, .45), 0 24px 70px rgba(0, 0, 0, .5);
+  user-select: none; -moz-user-select: none; cursor: default;
+}
+#zl-cheat .zc-head { display: flex; align-items: center; gap: 14px; height: 48px; padding: 0 18px; flex: none;
+  border-bottom: 1px solid var(--zc-line); }
+#zl-cheat .zc-title { font-weight: 600; font-size: 14px; white-space: nowrap; }
+#zl-cheat .zc-input { flex: 1; min-width: 0; font: inherit; font-size: 14px; color: inherit;
+  background: none; border: 0; outline: none; padding: 0; margin: 0; appearance: none; }
+#zl-cheat .zc-input::placeholder { color: var(--zc-faint); }
+#zl-cheat .zc-hint { color: var(--zc-faint); font-size: 12px; white-space: nowrap; }
+#zl-cheat .zc-body { overflow: auto; padding: 4px 18px 16px; min-height: 0; }
+#zl-cheat .zc-empty { padding: 28px 18px; color: var(--zc-faint); text-align: center; }
+#zl-cheat .zc-part-title { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--zc-faint); margin: 14px 0 8px; }
+#zl-cheat .zc-cols { columns: 3 250px; column-gap: 28px; }
+#zl-cheat .zc-section { break-inside: avoid; margin-bottom: 14px; }
+#zl-cheat .zc-section-title { display: flex; align-items: center; gap: 8px; height: 24px;
+  font-weight: 600; font-size: 12.5px; color: var(--zc-acc-read); }
+#zl-cheat .zc-row { display: flex; align-items: center; gap: 10px; min-height: 26px; }
+#zl-cheat .zc-keys { display: flex; gap: 3px; flex: none; min-width: 58px; }
+#zl-cheat .zc-prefix { display: flex; gap: 3px; }
+#zl-cheat .zc-label { color: var(--zc-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#zl-cheat kbd { font: 600 11.5px/1 -apple-system, system-ui, sans-serif; display: inline-flex;
+  align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px;
+  box-sizing: border-box; border-radius: 5px; color: light-dark(#33333a, #e4e4ea);
+  background: light-dark(rgba(0, 0, 0, .05), rgba(255, 255, 255, .08));
+  border: 1px solid light-dark(rgba(0, 0, 0, .12), rgba(255, 255, 255, .12)); border-bottom-width: 2px; }
+/* ␣ draws at the baseline; lift it to the middle of the key. */
+#zl-cheat kbd.zc-space { padding-bottom: 8px; }
+#zl-cheat .zc-prefix kbd { height: 18px; min-width: 18px; font-size: 11px; color: var(--zc-acc-read); }
+
+#zl-cheat.zl-terminal { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
+#zl-cheat.zl-terminal .zc-card { border-radius: 8px; }
+#zl-cheat.zl-terminal kbd { font-family: inherit; background: none; border: 0; padding: 0 2px; min-width: 0;
+  color: light-dark(#b15c00, #ff9e64); }

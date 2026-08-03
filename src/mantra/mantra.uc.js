@@ -33,6 +33,7 @@
   const Automation = ChromeUtils.importESModule(`${BASE}automation.sys.mjs`);
   const Sidebar = ChromeUtils.importESModule(`${BASE}sidebar.sys.mjs`);
   const ArrangeModule = ChromeUtils.importESModule(`${BASE}arrange.sys.mjs`);
+  const CheatSheetModule = ChromeUtils.importESModule(`${BASE}cheatsheet.sys.mjs`);
   const HTML = "http://www.w3.org/1999/xhtml";
   const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "OS", "AltGraph"]);
   const TEXT_ELEMENTS = new Set(["input", "textarea", "search-textbox", "moz-input-box", "moz-input-search"]);
@@ -126,6 +127,7 @@
     pageAction: (id, count) => pageAction(id, count),
     openZenCommands,
     openPalette,
+    cheatSheet: () => toggleCheatSheet(),
     toast: text => toast(text),
     // "⌘. b u" style text for a command's chord, or "" if it has none.
     keysFor(id) {
@@ -347,6 +349,106 @@
     endChord();
     clearSpace();
     getPalette().open(scope);
+  }
+
+  // Cheat sheet: every key on one card (cheatsheet.sys.mjs).
+  let cheat = null;
+
+  function toggleCheatSheet() {
+    endChord();
+    clearSpace();
+    palette?.close({ restore: false });
+    if (arrange?.active) arrange.close();
+    cheat ??= new CheatSheetModule.CheatSheet(window, { theme: () => Config.getConfig().theme, sections: cheatSections });
+    cheat.toggle();
+  }
+
+  const PALETTE_KEYS = [
+    [["↵"], "Run or open"],
+    [["⌘↵"], "Second action"],
+    [["⌃↵"], "Run and keep the palette open"],
+    [["⌘K"], "Actions for the row (or →)"],
+    [["⇥"], "Mark a row"],
+    [["⌘Y"], "Show or hide the preview"],
+    [["⌘A"], "Mark every tab in the results"],
+    [["⌘⇧C"], "Copy the results as Markdown"],
+    [["⌘⇧⌫"], "Delete the history entry"],
+    [["⌘Z"], "Undo a tab change"],
+    [["esc"], "Back one step"],
+  ].map(([keys, label]) => ({ keys, label }));
+
+  // "<C-o>" -> ["⌃o"], "gg" -> ["g", "g"].
+  function vimKeyCaps(sequence) {
+    const out = [];
+    for (let i = 0; i < sequence.length; ) {
+      const found = /^<([CAMS])-([^>]+)>/.exec(sequence.slice(i));
+      if (found) {
+        out.push({ C: "⌃", A: "⌥", M: "⌘", S: "⇧" }[found[1]] + found[2]);
+        i += found[0].length;
+      } else {
+        out.push(sequence[i]);
+        i++;
+      }
+    }
+    return out;
+  }
+
+  // The cheat sheet's sections, from the key maps in effect right now.
+  function cheatSections() {
+    const cfg = Config.getConfig();
+    const lead = leaderLabel("leader");
+    const nice = key => KEY_NAMES[key] ?? key;
+    const basics = [];
+    if (cfg.palette) basics.push({ keys: [prettyShortcut(cfg.palette)], label: "Open the palette" });
+    basics.push({ keys: [lead], label: "Start a chord. Pause to see the menu" });
+    if (cfg.vim) {
+      basics.push({ keys: ["␣"], label: cfg.space === "leader" ? "Start a chord when not typing" : "Hold, then a key: start a chord" });
+      const right = Services.prefs.getBoolPref("zen.tabs.vertical.right-side", false);
+      basics.push({ keys: ["⌃h"], label: right ? "Focus the page" : "Focus the sidebar" });
+      basics.push({ keys: ["⌃l"], label: right ? "Focus the sidebar" : "Focus the page" });
+    }
+    basics.push({ keys: ["esc"], label: "Close a menu, card or the palette" });
+    const out = [
+      { part: "Basics", title: "Everywhere", rows: basics },
+      { part: "Basics", title: "In the palette", rows: PALETTE_KEYS },
+    ];
+
+    const part = cfg.vim ? `Chords · after ${lead} or ␣` : `Chords · after ${lead}`;
+    const walk = (node, path, rows) => {
+      for (const key of [...node.children.keys()].sort(sortKeys)) {
+        const child = node.children.get(key);
+        if (child.children) walk(child, [...path, nice(key)], rows);
+        else rows.push({ keys: [...path, nice(key)], label: child.command.label });
+      }
+    };
+    const top = [];
+    const groups = [];
+    for (const key of [...tree.children.keys()].sort(sortKeys)) {
+      const child = tree.children.get(key);
+      if (!child.children) {
+        top.push({ keys: [nice(key)], label: child.command.label });
+        continue;
+      }
+      const rows = [];
+      walk(child, [], rows);
+      groups.push({ part, title: child.label, prefix: [nice(key)], rows });
+    }
+    out.push({ part, title: "Leader", rows: top }, ...groups);
+
+    if (cfg.vim) {
+      const byGroup = new Map();
+      for (const [sequence, id] of Object.entries(vimMap())) {
+        const command = commands.get(id);
+        if (!command) continue;
+        const group = command.group || "Other";
+        if (!byGroup.has(group)) byGroup.set(group, []);
+        const label = Keys.ARG_COMMANDS.has(id) ? `${command.label}, then a letter` : command.label;
+        byGroup.get(group).push({ keys: vimKeyCaps(sequence), label });
+      }
+      const order = [...byGroup.keys()].sort((a, b) => (a === "Other") - (b === "Other"));
+      for (const title of order) out.push({ part: "Normal mode · when not typing", title, rows: byGroup.get(title) });
+    }
+    return out;
   }
 
   // A new tab (⌘T, the new tab button) opens the palette where Zen would
@@ -608,7 +710,12 @@
 
   function leaderLabel(source) {
     if (source === "space" || source === "space-hold") return "␣";
-    return Config.getConfig().leader
+    return prettyShortcut(Config.getConfig().leader);
+  }
+
+  // "Cmd+Shift+K" -> "⌘⇧K".
+  function prettyShortcut(text) {
+    return text
       .replace(/cmd\+|command\+|meta\+|accel\+/i, "⌘")
       .replace(/ctrl\+|control\+/i, "⌃")
       .replace(/alt\+|option\+|opt\+/i, "⌥")
@@ -1044,6 +1151,11 @@
     }
     // The arrange card has focus and takes every plain key.
     if (arrange?.active && arrange.handleKey(event)) {
+      consume(event);
+      return;
+    }
+    // The cheat sheet takes Esc, ? and scrolling. Other keys type a filter.
+    if (cheat?.active && cheat.handleKey(event)) {
       consume(event);
       return;
     }

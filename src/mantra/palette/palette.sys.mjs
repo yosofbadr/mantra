@@ -124,7 +124,6 @@ class Palette {
     this.#views = [first ? { query: "", cursor: 0, key: null, ...first } : { root: true, scope, engine, query: "", cursor: 0, key: null, marked: new Map() }];
     this.#actions = null;
     this.#places = null;
-    this.#placeBox();
     this.#el.root.className = `zl-${this.#host.theme()}`;
     this.#el.root.hidden = false;
     this.#el.input.value = this.#view().query;
@@ -641,7 +640,8 @@ class Palette {
         usage: `cmd:${command.id}`,
         kind: "cmd",
         title: command.label,
-        sub: command.group,
+        sub: command.keywords ? `${command.group} ${command.keywords}` : command.group,
+        subText: command.group,
         glyph: GLYPHS[command.group] ?? "›",
         chord: this.#host.chordFor(command.id),
         alias: aliasOf.get(command.id) ?? "",
@@ -942,8 +942,9 @@ class Palette {
     }
     if (scope === ">") {
       const items = this.#commandItems();
-      const groups = [...new Set(items.map(i => i.sub))];
-      return groups.map(title => ({ title, items: items.filter(i => i.sub === title) }));
+      const groupOf = i => i.subText ?? i.sub;
+      const groups = [...new Set(items.map(groupOf))];
+      return groups.map(title => ({ title, items: items.filter(i => groupOf(i) === title) }));
     }
     if (scope === "<") {
       const closed = this.#closedItems();
@@ -1772,22 +1773,6 @@ class Palette {
     });
   }
 
-  // Leave the sidebar visible, so the highlighted tab shows.
-  #placeBox() {
-    const win = this.#win;
-    let left = 0;
-    let right = 0;
-    const toolbox = win.gNavToolbox;
-    const rect = toolbox?.getBoundingClientRect();
-    const vertical = win.document.documentElement.hasAttribute("zen-sidebar-expanded") || rect?.height > rect?.width;
-    if (rect && vertical && rect.width > 0 && rect.width < win.innerWidth / 2) {
-      if (rect.left < win.innerWidth / 2) left = Math.max(0, rect.right);
-      else right = Math.max(0, win.innerWidth - rect.left);
-    }
-    this.#el.root.style.setProperty("--zp-l", `${left}px`);
-    this.#el.root.style.setProperty("--zp-r", `${right}px`);
-  }
-
   #render() {
     if (!this.isOpen) return;
     const theme = this.#host.theme();
@@ -1879,7 +1864,7 @@ class Palette {
     if (!item.icon || !["tab", "hist", "book", "link"].includes(item.kind)) {
       // Site icons stand on their own; glyphs and Zen's plain icons get a tile.
       box.setAttribute("toned", "");
-      box.style.setProperty("--zp-tone", TONES[item.kind === "cmd" ? item.sub : item.kind] ?? NEUTRAL_TONE);
+      box.style.setProperty("--zp-tone", TONES[item.kind === "cmd" ? item.subText ?? item.sub : item.kind] ?? NEUTRAL_TONE);
     }
     return box;
   }

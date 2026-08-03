@@ -19,6 +19,7 @@ export const DESCRIPTIONS = {
   "find.url": "Focuses the address bar so you can type an address or a search.",
   "find.inPage": "Opens Firefox's find bar to search for text on this page.",
   "zen.commands": "Opens Zen's own command list in the address bar.",
+  "mantra.cheatsheet": "Shows every key on one card. Type to filter, Esc or ? closes it.",
   "mantra.keymaps": "Lists every chord and vim key with its command, and runs the one you pick.",
   "repeat": "Runs the last command again, with the same choice it used before.",
   "palette.resetRanking": "Forgets how often each palette row was picked, after asking, keeping favorites, aliases and keys.",

@@ -2,7 +2,7 @@
 
 #zl-pal {
   position: fixed; inset: 0; z-index: 2147482000; color-scheme: light dark;
-  --zp-l: 0px; --zp-r: 0px; --zp-acc: var(--zen-primary-color, #8aadf4);
+  --zp-acc: var(--zen-primary-color, #8aadf4);
 }
 #zl-pal[hidden], #zl-pal [hidden] { display: none !important; }
 #zl-pal .zp-back { position: absolute; inset: 0; }
@@ -64,8 +64,9 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
 }
 #zl-pal.zl-clean .zp-back { background: rgba(6, 6, 10, .22); }
 #zl-pal.zl-clean .zp-box {
-  position: absolute; top: 14vh; left: calc(var(--zp-l) + (100vw - var(--zp-l) - var(--zp-r)) / 2); transform: translateX(-50%);
-  width: min(640px, calc(100vw - 24px)); max-height: min(560px, 76vh);
+  /* Centred on the whole window, sidebar included, a bit above the middle. */
+  position: absolute; top: 22vh; left: 50%; transform: translateX(-50%);
+  width: min(640px, calc(100vw - 24px)); max-height: min(560px, 74vh);
   display: flex; flex-direction: column; overflow: hidden;
   background: light-dark(rgba(248, 248, 250, .9), rgba(28, 28, 33, .86));
   backdrop-filter: blur(30px) saturate(1.4);
@@ -158,7 +159,7 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
 }
 .zl-terminal .zp-back { background: rgba(5, 5, 8, .55); }
 .zl-terminal .zp-box {
-  position: absolute; top: 5vh; bottom: 6vh; left: calc(var(--zp-l) + 3vw); right: calc(var(--zp-r) + 3vw);
+  position: absolute; top: 5vh; bottom: 6vh; left: 3vw; right: 3vw;
   display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas: "head prev" "list prev" "foot foot"; gap: 14px 10px;
 }

@@ -136,7 +136,7 @@ export const DEFAULT_VIM_KEYS = Object.freeze({
   // Palette and help
   ":": "find.commands",
   ".": "repeat",
-  "?": "mantra.keymaps",
+  "?": "mantra.cheatsheet",
   // Scrolling, with counts: 5j
   j: "scroll.down",
   k: "scroll.up",

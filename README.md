@@ -2,7 +2,7 @@
 
 Keyboard control for [Zen browser](https://zen-browser.app). Mantra adds a command palette and leader chords. You don't need to know vim to use it.
 
-- **Palette** (`⌘K`). One search over open tabs in every workspace, commands, Zen's own actions, workspaces, bookmarks, history, closed tabs, downloads, extensions and `about:` pages. It opens as a bare search bar. Type, or press `↓` for recent items. Results come in one ranked list, one line per row, with the kind of each row in a quiet word on the right. If nothing matches, Enter opens the text as an address or a web search. A new tab (`⌘T` or the new tab button) opens the palette too, in place of Zen's search box.
+- **Palette** (`⌘K`). One search over open tabs in every workspace, commands, Zen's own actions, workspaces, bookmarks, history, closed tabs, downloads, extensions and `about:` pages. It opens as a bare search bar in the middle of the window. Type, or press `↓` for recent items. Results come in one ranked list, one line per row, with the kind of each row in a quiet word on the right. If nothing matches, Enter opens the text as an address or a web search. A new tab (`⌘T` or the new tab button) opens the palette too, in place of Zen's search box.
 - **Site search** (`y cats`, `⌘. s y`). Search YouTube, GitHub, Reddit or any engine in Zen's search settings by its keyword. `⌘. s s` searches the site you're on.
 - **Chords** (`⌘.`, then letters). They work from anywhere, even while you type in a page. If you pause, a menu lists the next keys.
 - **Vim layer** (optional). Hold `Space` as the leader when you're not typing. A tap still reaches the page, so video play/pause keeps working. Normal-mode keys such as `H`, `L`, `x` and `m a` work outside text fields, and so do page keys: `j` `k` scrolling with counts, `f` link hints, `v` visual mode, `/` find and `]]` next page.
@@ -75,6 +75,8 @@ Bulk tab changes can be undone: close, move to workspace, folder changes, pin, m
 
 `⌘.` (or `Space` with the vim layer) followed by:
 
+`⌘. ?` (or `?` with the vim layer) opens a cheat sheet with every key in effect, including keys you set in the config. Type to filter it. `Esc` or `?` closes it. `⌘. f k` is the searchable list that runs the key you pick.
+
 | Group | Keys |
 |---|---|
 | `b` tabs | `d` close, `o` close others, `u` reopen, `c` duplicate, `p` pin, `m` mute, `a` media, `x` close duplicates, `s` sort, `g` group by site, `w` to workspace, `C` open in container, … |
@@ -116,7 +118,7 @@ With `"vim": true`, these work when you're not typing in a field:
 | `m` + letter, `'` + letter | Mark the tab, go back to it |
 | `:` | Commands |
 | `.` | Repeat last command |
-| `?` | List every key |
+| `?` | Cheat sheet: every key on one card |
 | `Ctrl-h` (`Ctrl-l` with the sidebar on the right) | Browse the sidebar |
 | `Esc` | In a text field: leave the field. If the page uses the first `Esc` (to close its suggestions), a second `Esc` leaves |
 | `j` `k` `h` `l` | Scroll down, up, left, right |
