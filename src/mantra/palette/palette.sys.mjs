@@ -13,6 +13,7 @@ import * as Usage from "./usage.sys.mjs";
 import * as Sources from "./sources.sys.mjs";
 import * as Filters from "./filters.sys.mjs";
 import * as Query from "./query.sys.mjs";
+import * as Apps from "./apps.sys.mjs";
 import * as Ops from "../ops.sys.mjs";
 import * as Browse from "../browse.sys.mjs";
 import * as Undo from "../undo.sys.mjs";
@@ -30,8 +31,8 @@ const SCOPES = {
   "<": { name: "Closed", placeholder: "Search recently closed tabs and windows…" },
 };
 // The quiet word at the right of a row in the clean look.
-const TYPE_WORD = { tab: "Tab", cmd: "Command", ws: "Workspace", hist: "History", book: "Bookmark", url: "Address", web: "Web search", closed: "Closed", page: "Page", dl: "Download", ext: "Extension", calc: "Calculator", split: "Split view", link: "Quicklink", glance: "Glance" };
-const KIND_LABEL = { tab: "tab", cmd: "cmd", ws: "space", hist: "hist", book: "book", url: "url", web: "web", opt: "", do: "do", closed: "closed", page: "page", dl: "dl", ext: "ext", calc: "calc", split: "split", link: "link", glance: "glance" };
+const TYPE_WORD = { tab: "Tab", cmd: "Command", ws: "Workspace", hist: "History", book: "Bookmark", url: "Address", web: "Web search", closed: "Closed", page: "Page", dl: "Download", ext: "Extension", calc: "Calculator", split: "Split view", link: "Quicklink", glance: "Glance", app: "App" };
+const KIND_LABEL = { tab: "tab", cmd: "cmd", ws: "space", hist: "hist", book: "book", url: "url", web: "web", opt: "", do: "do", closed: "closed", page: "page", dl: "dl", ext: "ext", calc: "calc", split: "split", link: "link", glance: "glance", app: "app" };
 const GLYPHS = {
   Tabs: "▭", Find: "⌕", Workspaces: "◫", "Split view": "◨", View: "◐", Copy: "⧉",
   "Search with": "⌕", Zen: "✦", Other: "›", Palette: "⌘", Folders: "▸", Glance: "◎", Page: "▤", Window: "▢",
@@ -42,7 +43,7 @@ const GLYPHS = {
 const TONES = {
   Tabs: "#3b82f6", Find: "#f59e0b", Workspaces: "#8b5cf6", "Split view": "#14b8a6", View: "#6366f1", Copy: "#22a55e",
   "Search with": "#0ea5e9", Zen: "#ec4899", Folders: "#eab308", Glance: "#06b6d4", Page: "#10b981", Window: "#64748b",
-  tab: "#3b82f6", hist: "#64748b", book: "#eab308", web: "#0ea5e9", url: "#0ea5e9", link: "#0ea5e9", calc: "#f97316",
+  tab: "#3b82f6", hist: "#64748b", book: "#eab308", web: "#0ea5e9", url: "#0ea5e9", link: "#0ea5e9", calc: "#f97316", app: "#8b5cf6",
   ws: "#8b5cf6", split: "#14b8a6", glance: "#06b6d4",
   "Go to": "#0284c7", Harpoon: "#ef4444", Media: "#f43f5e", Quickmarks: "#ca8a04", Sessions: "#84cc16", Tidy: "#f97316",
   Automation: "#d946ef",
@@ -134,6 +135,8 @@ class Palette {
     this.#el.input.select();
     Sources.defaultEngine();
     Query.load().then(() => this.isOpen && this.#view()?.root && this.#view().query.trim() && this.#render());
+    // Which app addresses you use, from local history.
+    Apps.detect().then(changed => changed && this.isOpen && this.#view()?.root && this.#view().query.trim() && this.#render());
   }
 
   // Site search with a Firefox engine, from "s <letter>" and "s s". With
@@ -727,6 +730,59 @@ class Palette {
     };
   }
 
+  // hit: one result of Apps.find. Adds the tab it switches to, if any, to
+  // taken.
+  #appItem(hit, taken) {
+    const win = this.#win;
+    const { app } = hit;
+    const current = win.gBrowser.selectedTab;
+    const hostOf = url => {
+      try {
+        return new URL(url).hostname;
+      } catch {
+        return "";
+      }
+    };
+    const open = Sources.tabs(win)
+      .filter(entry => !taken.has(entry.tab) && Apps.owns(app, hostOf(Sources.tabUrl(entry.tab))))
+      .sort((a, b) => (a.tab === current) - (b.tab === current) || (b.tab.lastAccessed || 0) - (a.tab.lastAccessed || 0))[0];
+    const base = {
+      key: `app:${app.name}`,
+      usage: `app:${app.name}`,
+      kind: "app",
+      title: app.name,
+      positions: hit.positions,
+      glyph: app.name[0],
+      acc: "app",
+    };
+    if (open) {
+      taken.add(open.tab);
+      const tab = this.#tabItem(open);
+      return {
+        ...tab,
+        ...base,
+        sub: `Open tab · ${tab.subText}`,
+        subText: `Open tab · ${tab.subText}`,
+        pv: { title: app.name, url: Sources.tabUrl(open.tab), meta: [["Tab", open.tab.label], ["Place", tab.acc]] },
+      };
+    }
+    const site = hit.host.replace(/^www\./, "");
+    return {
+      ...base,
+      sub: site,
+      subText: site,
+      icon: hit.iconUrl ? Sources.pageIcon(hit.iconUrl) : "",
+      url: hit.url,
+      pv: { title: app.name, url: hit.url, meta: [["Last visit", hit.used ? ago(hit.used) : "Not visited in Zen yet"]] },
+      actions: () => [
+        A("Open in new tab", () => Sources.openUrl(win, hit.url, "tab"), { hint: "↵" }),
+        A("Open in this tab", () => Sources.openUrl(win, hit.url, "current"), { hint: "⌘↵" }),
+        A("Open in split view", () => Sources.openUrl(win, hit.url, "split")),
+        A("Copy URL", () => this.#copy(hit.url)),
+      ],
+    };
+  }
+
   #urlItem(url) {
     const win = this.#win;
     return {
@@ -1041,7 +1097,7 @@ class Palette {
     const win = this.#win;
     // With no prefix, the "Search shows" settings pick the kinds.
     const shows = this.#host.config().search ?? {};
-    const SETTING = { tab: "tabs", cmd: "commands", ws: "workspaces", closed: "closed", hist: "history", book: "bookmarks" };
+    const SETTING = { tab: "tabs", cmd: "commands", ws: "workspaces", closed: "closed", hist: "history", book: "bookmarks", app: "apps" };
     const want = kind => scope
       ? { "@": ["tab"], ">": ["cmd", "ws"], "#": ["hist", "book"], "*": ["book"], "<": ["closed"] }[scope].includes(kind)
       : shows[SETTING[kind]] !== false;
@@ -1051,9 +1107,19 @@ class Palette {
     const fav = key => (key && favs.has(key) ? 8 : 0);
     // History rows for pages already open are left out, even with tabs off.
     for (const entry of Sources.tabs(win)) openUrls.add(usageUrl(Sources.tabUrl(entry.tab)));
+    // Popular apps by name. An app that is open in a tab switches to it, and
+    // that tab isn't listed again.
+    const appTabs = new Set();
+    if (want("app")) {
+      for (const hit of Apps.find(query)) {
+        const item = this.#appItem(hit, appTabs);
+        scored.push({ group: "Apps", score: hit.score + Usage.bonus(item.usage) + fav(item.usage), item });
+      }
+    }
     if (want("tab")) {
       const current = win.gBrowser.selectedTab;
       for (const entry of Sources.tabs(win)) {
+        if (appTabs.has(entry.tab)) continue;
         const item = this.#tabItem(entry);
         const found = match(query, item.title, `${item.sub} ${item.acc}`);
         if (!found) continue;
@@ -2003,7 +2069,7 @@ class Palette {
     } else {
       box.textContent = item.glyph || "";
     }
-    if (!item.icon || !["tab", "hist", "book", "link"].includes(item.kind)) {
+    if (!item.icon || !["tab", "hist", "book", "link", "app"].includes(item.kind)) {
       // Site icons stand on their own; glyphs and Zen's plain icons get a tile.
       box.setAttribute("toned", "");
       box.style.setProperty("--zp-tone", TONES[item.kind === "cmd" ? item.subText ?? item.sub : item.kind] ?? NEUTRAL_TONE);

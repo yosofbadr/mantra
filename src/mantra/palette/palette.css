@@ -212,6 +212,7 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
 .zl-terminal .k-ws { color: light-dark(#c0304b, #f7768e); }
 .zl-terminal .k-calc, .zl-terminal .k-split, .zl-terminal .k-glance { color: light-dark(#387068, #73daca); }
 .zl-terminal .k-link { color: light-dark(#007197, #7dcfff); }
+.zl-terminal .k-app { color: light-dark(#7847bd, #bb9af7); }
 .zl-terminal .zp-icon, .zl-terminal .zp-sub, .zl-terminal .zp-sec { display: none; }
 .zl-terminal .zp-acc { color: var(--zp-dim); }
 .zl-terminal kbd { font: inherit; background: none; border: 0; padding: 0; color: light-dark(#b15c00, #ff9e64); }

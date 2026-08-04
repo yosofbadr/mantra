@@ -26,6 +26,10 @@ Start the search with a prefix to search one kind of thing:
 
 Downloads (`⌘. f d`), extensions (`⌘. f x`) and `about:` pages (`⌘. f p`) open as their own lists. Typing `about:` in the main search lists matching pages too.
 
+### Apps
+
+Typing the name of a popular web app lists it first: "slack" offers Slack, "cal" Google Calendar, "gcal" the same. About 50 apps are built in, among them Gmail, Outlook, Notion, Linear, GitHub, Figma, Teams and WhatsApp. When the app is open in a tab, the row switches to that tab. Otherwise `Enter` opens the app in a new tab. If your history has visits to one of the app's addresses, Mantra opens the one you visited last, so Outlook opens outlook.live.com or outlook.office.com, whichever you use. Apps you have visited rank higher. The "Search shows" setting turns Apps off. The list is in `palette/apps.sys.mjs`.
+
 ### Query syntax
 
 | Type | Result |
@@ -281,7 +285,7 @@ The script copies `src/mantra` into `chrome/sine-mods/mantra` and adds a local e
 
 ## No network code
 
-Mantra makes no requests of its own: no update checks, telemetry, remote config or plugins. It reads history and bookmarks through Firefox's read-only database connection. A web search runs only when you pick the search row, and there are no search suggestions. The clipboard is read only when you run a quicklink that uses `{clipboard}`. Usage counts for ranking are in `<profile>/chrome/mantra-usage.json`. Harpoon slots, marks, stashed lists, sessions and snapshots are in `<profile>/chrome/mantra-state.json`. Picking a slot whose tab was closed opens that slot's saved URL. Chains and quickmarks open only the addresses you saved, and only when you run them.
+Mantra makes no requests of its own: no update checks, telemetry, remote config or plugins. It reads history and bookmarks through Firefox's read-only database connection. App icons come from the local favicon store, and an app you never visited shows its first letter. A web search runs only when you pick the search row, and there are no search suggestions. The clipboard is read only when you run a quicklink that uses `{clipboard}`. Usage counts for ranking are in `<profile>/chrome/mantra-usage.json`. Harpoon slots, marks, stashed lists, sessions and snapshots are in `<profile>/chrome/mantra-state.json`. Picking a slot whose tab was closed opens that slot's saved URL. Chains and quickmarks open only the addresses you saved, and only when you run them.
 
 ## Layout
 
@@ -307,7 +311,7 @@ src/mantra/
   cheatsheet.sys.mjs    the cheat sheet card
   settings.sys.mjs      the settings card
   actors/               page-side keys and page lists (child), trust check (parent)
-  palette/              palette UI, data sources, filters, query syntax,
+  palette/              palette UI, data sources, apps, filters, query syntax,
                         fuzzy match, usage counts, CSS
 docs/                   design doc and the clickable palette mockup
 tools/                  test-profile scripts and Marionette tests

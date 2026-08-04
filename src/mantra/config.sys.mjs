@@ -40,7 +40,7 @@ export const DEFAULTS = Object.freeze({
   browsePreview: true,
   // What the palette's main search lists. A prefix (# history, * bookmarks,
   // < closed, @ tabs, > commands) still searches a kind that is off here.
-  search: { tabs: true, commands: true, workspaces: true, bookmarks: true, history: true, closed: true },
+  search: { tabs: true, commands: true, workspaces: true, apps: true, bookmarks: true, history: true, closed: true },
   // Milliseconds to wait after a key before the chord menu appears. Also how
   // long you hold Space before the menu appears (at least 200).
   menuDelay: 400,

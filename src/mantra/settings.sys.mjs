@@ -40,12 +40,15 @@ const ROWS = [
     ["tabs", "Open tabs", "@"],
     ["commands", "Commands", ">"],
     ["workspaces", "Workspaces", ">"],
+    ["apps", "Apps", null],
     ["bookmarks", "Bookmarks", "*"],
     ["history", "History", "#"],
     ["closed", "Recently closed", "<"],
   ].map(([entry, label, prefix]) => ({
     name: "search", entry, label, choices: ON_OFF,
-    about: `${label} in the palette's results as you type. When off, start with ${prefix} to search them.`,
+    about: prefix
+      ? `${label} in the palette's results as you type. When off, start with ${prefix} to search them.`
+      : "Popular web apps such as Slack, Gmail and Notion when you type their name. The address you use comes from your history.",
   })),
   { section: "Tabs" },
   { name: "newTab", label: "New tab opens", choices: [["mantra", "Mantra palette"], ["zen", "Zen search"]],
