@@ -218,6 +218,44 @@ export function tabMenuCommand(win, itemId) {
   return true;
 }
 
+// Zen keeps each workspace's pinned tabs in one container and the other
+// tabs in another. Firefox finds where the pinned tabs end by counting
+// pinned tabs from the top. So once a normal tab gets into a pinned
+// container, every new tab opens there too and looks pinned. This moves
+// normal tabs out of pinned containers, to the top of their workspace's
+// normal tabs, in order. Tabs in folders and Glance previews stay; Zen
+// manages those. Returns how many tabs moved.
+export function fixTabSections(win) {
+  const zen = win.gZenWorkspaces;
+  if (!zen) return 0;
+  const byWs = new Map();
+  for (const section of win.document.querySelectorAll(".zen-workspace-pinned-tabs-section")) {
+    for (const tab of section.querySelectorAll(".tabbrowser-tab")) {
+      if (!live(tab) || tab.pinned || isEssential(tab)) continue;
+      if (tab.hasAttribute("zen-glance-tab") || tab.hasAttribute("glance-id") || tab.hasAttribute("zen-empty-tab")) continue;
+      if (tab.group?.isZenFolder) continue;
+      const id = tab.getAttribute("zen-workspace-id") || section.closest("zen-workspace")?.id;
+      if (!id) continue;
+      if (!byWs.has(id)) byWs.set(id, []);
+      const list = byWs.get(id);
+      // A split view moves as one: Zen moves its group for any of its tabs.
+      const split = tab.group?.hasAttribute("split-view-group") ? tab.group : null;
+      if (!split || !list.some(t => t.group === split)) list.push(tab);
+    }
+  }
+  let count = 0;
+  for (const [id, tabs] of byWs) {
+    try {
+      zen.moveTabsToWorkspace(tabs, id);
+      count += tabs.length;
+    } catch (error) {
+      console.error("[mantra] can't move tabs out of the pinned section", error);
+    }
+  }
+  if (count) win.gBrowser.tabContainer._invalidateCachedTabs?.();
+  return count;
+}
+
 // Section: workspaces
 
 export function workspaceList(win) {

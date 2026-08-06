@@ -686,6 +686,21 @@
   function onTabOpen(event) {
     Move.noteOpened(event.target);
     freshTabs.add(event.target);
+    scheduleSectionFix();
+  }
+
+  // A normal tab inside the pinned tabs pulls every later new tab in with
+  // it (see Ops.fixTabSections). Checked after Zen has placed a new tab,
+  // and once after the session is back.
+  let sectionTimer = 0;
+  function scheduleSectionFix() {
+    if (sectionTimer) return;
+    sectionTimer = setTimeout(() => {
+      sectionTimer = 0;
+      if (window.closed) return;
+      const moved = Ops.fixTabSections(window);
+      if (moved) console.info(`[mantra] moved ${moved} tab(s) out of the pinned tabs`);
+    }, 50);
   }
 
   // The media list keeps tabs that played sound, after they pause.
@@ -1379,6 +1394,9 @@
   });
   gBrowser.tabContainer.addEventListener("TabSelect", onTabSelect);
   gBrowser.tabContainer.addEventListener("TabOpen", onTabOpen);
+  Promise.all([SessionStore.promiseAllWindowsRestored, window.gZenWorkspaces?.promiseInitialized])
+    .then(scheduleSectionFix)
+    .catch(error => console.error("[mantra] tab section check failed", error));
   gBrowser.tabContainer.addEventListener("TabAttrModified", onTabAttrModified);
   gBrowser.tabContainer.addEventListener("SSTabRestoring", onTabRestoring);
   gBrowser.addTabsProgressListener(duplicateListener);

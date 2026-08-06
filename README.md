@@ -189,6 +189,7 @@ The chord menu lists every key, and the palette shows the chord of the selected 
 - **Tabs by memory** (`t m`) reads the local process list. Tabs that share a process share its memory, and the list says so.
 - **Sessions** (`q s`) save a workspace's tabs under a name. A session with the same name is replaced. `q l` restores one as a new workspace or into the current one.
 - **Snapshots** save every workspace every `snapshotMinutes`, keeping the last `snapshots`. A snapshot that matches the previous one is skipped. `q S` restores one workspace or all of them.
+- **Pinned section repair.** Zen sometimes leaves a normal tab among the pinned tabs. After that, every new tab opens there too and looks pinned. When a tab opens, and once at startup, Mantra moves normal tabs out of the pinned tabs, to the top of the normal tabs, in order. Tabs in folders and Glance previews are left to Zen.
 - **Duplicate notice.** When a new tab opens a page that is already open, a toast says where the other copy is, and `g d` goes there. Turn it off with `"duplicates": "off"`.
 
 Only http, https, file, about, data, view-source and moz-extension addresses are saved. Blank pages and the new tab page are skipped.
