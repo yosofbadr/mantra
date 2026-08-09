@@ -35,6 +35,8 @@ const ROWS = [
     about: "Relative numbers beside the tabs in sidebar browse mode, for counts like 4j." },
   { name: "browsePreview", label: "Browse preview", choices: ON_OFF,
     about: "A picture of the highlighted tab beside the sidebar in browse mode. Tab turns it on or off there." },
+  { name: "tabMemory", label: "Tab memory", choices: ON_OFF,
+    about: "The tab's memory under its title when you hover a tab." },
   { section: "Search shows" },
   ...[
     ["tabs", "Open tabs", "@"],

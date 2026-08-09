@@ -29,6 +29,7 @@
   const Store = ChromeUtils.importESModule(`${BASE}store.sys.mjs`);
   const Tidy = ChromeUtils.importESModule(`${BASE}tidy.sys.mjs`);
   const Ops = ChromeUtils.importESModule(`${BASE}ops.sys.mjs`);
+  const Tasks = ChromeUtils.importESModule(`${BASE}tasks.sys.mjs`);
   const Page = ChromeUtils.importESModule(`${BASE}page.sys.mjs`);
   const Automation = ChromeUtils.importESModule(`${BASE}automation.sys.mjs`);
   const Sidebar = ChromeUtils.importESModule(`${BASE}sidebar.sys.mjs`);
@@ -703,6 +704,62 @@
     }, 50);
   }
 
+  // Section: tab memory on hover
+  // The tab tooltip gets a second line with the tab's memory, the same
+  // number the Tasks list shows. Hovering a tab starts the reading, so it is
+  // usually ready when the tooltip appears half a second later.
+  const tabTip = document.getElementById("tabbrowser-tab-tooltip");
+  let memLine = null;
+  let memRead = null; // { tab, at, text, done }: text is null until read
+
+  function memoryText(info) {
+    if (!info) return "";
+    if (info.unloaded) return "Unloaded";
+    const n = info.shared;
+    return `Memory: ${Tasks.size(info.mem)}${n ? `, shared with ${n} other ${n === 1 ? "tab" : "tabs"}` : ""}`;
+  }
+
+  function readMemory(tab) {
+    if (memRead?.tab === tab && Date.now() - memRead.at < 2000) return memRead;
+    const read = { tab, at: Date.now(), text: null };
+    read.done = Tasks.tabMemory(tab)
+      .then(info => (read.text = memoryText(info)))
+      .catch(() => (read.text = ""));
+    memRead = read;
+    return read;
+  }
+
+  // The tab under a node, also from inside a button's shadow tree.
+  const tabOf = node => node?.closest?.("tab") ?? node?.getRootNode?.()?.host?.closest?.("tab") ?? null;
+  const wantsMemory = tab => Config.getConfig().tabMemory && tab && !tab.hasAttribute("zen-empty-tab");
+
+  function onTabHover(event) {
+    const tab = tabOf(event.target);
+    if (wantsMemory(tab)) readMemory(tab);
+  }
+
+  function onTabTipShowing(event) {
+    if (event.target !== tabTip) return;
+    if (!memLine) {
+      memLine = document.createXULElement("description");
+      memLine.className = "tooltip-label mantra-tab-memory";
+      tabTip.append(memLine);
+    }
+    const tab = tabOf(tabTip.triggerNode);
+    // Over the sound icon the tooltip says mute or unmute instead.
+    if (!wantsMemory(tab) || tab._overPlayingIcon || tab._overAudioButton) {
+      memLine.hidden = true;
+      return;
+    }
+    const read = readMemory(tab);
+    const fill = () => {
+      memLine.textContent = read.text ?? "Memory: …";
+      memLine.hidden = read.text === "";
+    };
+    fill();
+    if (read.text === null) read.done.then(() => tabOf(tabTip.triggerNode) === tab && fill());
+  }
+
   // The media list keeps tabs that played sound, after they pause.
   function onTabAttrModified(event) {
     if (event.detail?.changed?.includes("soundplaying")) Page.noteSound(event.target);
@@ -902,6 +959,7 @@
       color: var(--zb-faint); font-size: 10.5px; }
     /* Firefox's own hover preview would show the tab under the mouse instead. */
     :root[mantra-browse-preview] #tab-preview-panel { display: none !important; }
+    #tabbrowser-tab-tooltip > .mantra-tab-memory { margin-top: 2px; opacity: .65; }
     :root[mantra-browse] tab[mantra-hl] > .tab-stack > .tab-background {
       outline: 2px solid var(--zen-primary-color, AccentColor) !important; outline-offset: -2px; }
     /* A highlighted folder is outlined and tinted as a whole, with its tabs. */
@@ -1398,6 +1456,8 @@
     .then(scheduleSectionFix)
     .catch(error => console.error("[mantra] tab section check failed", error));
   gBrowser.tabContainer.addEventListener("TabAttrModified", onTabAttrModified);
+  window.addEventListener("mouseover", onTabHover);
+  tabTip?.addEventListener("popupshowing", onTabTipShowing);
   gBrowser.tabContainer.addEventListener("SSTabRestoring", onTabRestoring);
   gBrowser.addTabsProgressListener(duplicateListener);
   Store.load();

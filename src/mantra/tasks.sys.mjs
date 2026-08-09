@@ -29,16 +29,13 @@ export async function sample(win) {
 
   const tabsById = new Map();
   let unloaded = 0;
-  for (const w of Services.wm.getEnumerator("navigator:browser")) {
-    for (const tab of w.gBrowser?.tabs ?? []) {
-      if (tab.hasAttribute("zen-empty-tab")) continue;
-      if (tab.hasAttribute("pending")) {
-        unloaded++;
-        continue;
-      }
-      const id = tab.linkedBrowser?.browsingContext?.currentWindowGlobal?.outerWindowId;
-      if (id) tabsById.set(id, tab);
+  for (const tab of everyTab()) {
+    if (tab.hasAttribute("pending")) {
+      unloaded++;
+      continue;
     }
+    const id = pageId(tab);
+    if (id) tabsById.set(id, tab);
   }
 
   const tabs = [];
@@ -95,6 +92,36 @@ export async function sample(win) {
     gpu: gpu.cpu,
   };
   return { tabs, browser, total, unloaded };
+}
+
+// Every tab in every window. gBrowser.tabs only has the tabs of the
+// workspace on screen, so Zen's own list comes first.
+function* everyTab() {
+  for (const w of Services.wm.getEnumerator("navigator:browser")) {
+    for (const tab of w.gZenWorkspaces?.allStoredTabs ?? w.gBrowser?.tabs ?? []) {
+      if (!tab.hasAttribute("zen-empty-tab")) yield tab;
+    }
+  }
+}
+
+const pageId = tab => tab.linkedBrowser?.browsingContext?.currentWindowGlobal?.outerWindowId;
+
+// Memory for one tab, counted the same way as in the list: the process
+// that holds the tab's page. Returns { unloaded: true }, { mem, shared }
+// where shared is how many other tabs use that process, or null.
+export async function tabMemory(tab) {
+  if (tab.hasAttribute("pending")) return { unloaded: true };
+  const pid = tab.linkedBrowser?.browsingContext?.currentWindowGlobal?.osPid;
+  if (!pid) return null;
+  const info = await ChromeUtils.requestProcInfo();
+  const proc = info.children.find(p => p.pid === pid);
+  if (!proc) return null;
+  const ids = new Set(proc.windows.map(w => w.outerWindowId));
+  let shared = 0;
+  for (const other of everyTab()) {
+    if (other !== tab && !other.hasAttribute("pending") && ids.has(pageId(other))) shared++;
+  }
+  return { mem: proc.memory, shared };
 }
 
 // Tabs that share a process count once in the totals.

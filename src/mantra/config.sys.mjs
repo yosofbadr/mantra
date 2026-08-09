@@ -38,6 +38,8 @@ export const DEFAULTS = Object.freeze({
   // A preview card beside the highlighted tab in browse mode. Tab turns it
   // on or off there.
   browsePreview: true,
+  // A line with the tab's memory in the tooltip when you hover a tab.
+  tabMemory: true,
   // What the palette's main search lists. A prefix (# history, * bookmarks,
   // < closed, @ tabs, > commands) still searches a kind that is off here.
   search: { tabs: true, commands: true, workspaces: true, apps: true, bookmarks: true, history: true, closed: true },
@@ -190,6 +192,7 @@ function clean(raw) {
   if (raw.theme === "clean" || raw.theme === "terminal") next.theme = raw.theme;
   if (typeof raw.tabNumbers === "boolean") next.tabNumbers = raw.tabNumbers;
   if (typeof raw.browsePreview === "boolean") next.browsePreview = raw.browsePreview;
+  if (typeof raw.tabMemory === "boolean") next.tabMemory = raw.tabMemory;
   next.search = { ...DEFAULTS.search };
   if (raw.search && typeof raw.search === "object") {
     for (const kind of Object.keys(DEFAULTS.search)) {

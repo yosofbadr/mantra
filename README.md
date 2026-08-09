@@ -201,6 +201,7 @@ Only http, https, file, about, data, view-source and moz-extension addresses are
 - **Text in open tabs** (`f g`) searches the text of every loaded tab. Enter goes to the tab and selects the match. Unloaded tabs aren't searched, because that would load them.
 - **Media** (`b a`) lists tabs with audio or video: playing now, played before, or the tab you're on. Each row shows play state, time, speed and mute. The actions play or pause, go back or forward 10 seconds, change speed, mute, go to the tab, or pause everything else, without leaving the tab you're on. "Play or pause media" and "Pause media in every tab" are in the palette too.
 - **Tasks** (`⌘. u a`) lists every loaded tab with its memory and CPU, busiest first, from the same data as `about:processes`. Below the tabs are Zen itself, graphics, extensions, and frames and workers that aren't tabs. A line at the top shows the totals and how many tabs are unloaded. The list updates every 2 seconds. Type to filter, `⌘M` sorts by memory and back, `⌘U` unloads the picked tab, and `⌘K` also reloads or closes it. Tabs from the same site can share a process. Their numbers can't be split, so each of those rows shows the shared total and says so.
+- **Tab memory on hover.** Hover a tab and its tooltip shows the tab's memory under the title, the same number as in Tasks. A tab that shares a process says how many other tabs share it, and an unloaded tab says "Unloaded". The `tabMemory` setting turns it off.
 
 The page's own text never becomes HTML in the palette. Play and link clicks from the palette count as a click on the page, so autoplay rules allow them and Back still returns to the page.
 
@@ -236,6 +237,7 @@ Chains, quickmarks and URL rules live in `mantra.json`. The palette writes them 
 | `theme` | `"clean"` | `"clean"` or `"terminal"` |
 | `tabNumbers` | `true` | Relative numbers beside the rows in sidebar browse mode |
 | `browsePreview` | `true` | Preview card for the highlighted tab in sidebar browse mode |
+| `tabMemory` | `true` | The tab's memory in the tooltip when you hover a tab |
 | `search` | all `true` | What the palette lists as you type: `tabs`, `commands`, `workspaces`, `bookmarks`, `history`, `closed`. A kind set to `false` is left out, and its prefix still finds it. |
 | `leader` | `"Cmd+."` | Chord leader |
 | `palette` | `"Cmd+K"` | Palette shortcut. `""` turns it off. |
