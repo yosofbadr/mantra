@@ -5,6 +5,8 @@ B: an unloaded tab says "Unloaded".
 C: over the sound icon the line is hidden (the tooltip says mute there).
 D: with the setting off there is no line; back on, it returns.
 E: Tasks counts loaded tabs in other workspaces as tabs.
+F: with Firefox's tab preview card on, the card has the line instead, it
+   follows the mouse to another tab, and the setting hides it.
 Test profile only, runs in the background. Tabs are data: pages."""
 import os, sys, re
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -71,6 +73,30 @@ try:
     v = hover("__m12a")
     check("D setting on: line back", mb(v["mem"]), v)
 
+    # F: Firefox's preview card, which replaces the tooltip when it is on.
+    ex("window.__m12b = gBrowser.addTrustedTab(%s, { inBackground: true });"
+       "Services.prefs.setBoolPref('browser.tabs.hoverPreview.enabled', true)" % PAGE('M12 two'))
+    time.sleep(1.5)
+    def card(var):
+        ex(f"""const r = window.{var}.getBoundingClientRect();
+for (const dx of [30, 32]) window.synthesizeMouseEvent('mousemove', r.left + dx, r.top + r.height / 2, {{}}, {{ toWindow: true }});""")
+        time.sleep(1.4)
+        return ex("""const p = document.getElementById('tab-preview-panel'); const l = p?.querySelector('.mantra-tab-memory');
+return { state: p?.state, title: p?.querySelector('.tab-preview-title')?.textContent, mem: l && !l.hidden ? l.textContent : null,
+  tip: document.getElementById('tabbrowser-tab-tooltip').state };""")
+    hide_tip()
+    v = card("__m12a")
+    check("F card shows the memory line", v["state"] == "open" and v["title"] == "M12 one" and mb(v["mem"]) and v["tip"] == "closed", v)
+    v = card("__m12b")
+    check("F line follows the mouse to the next tab", v["state"] == "open" and v["title"] == "M12 two" and mb(v["mem"]), v)
+    ex(CONFIG + "return Config.setConfigValue('tabMemory', false)"); time.sleep(0.3)
+    ex("document.getElementById('tab-preview-panel').hidePopup()"); hide_tip()
+    v = card("__m12a")
+    check("F setting off: no line in the card", v["state"] == "open" and v["mem"] is None, v)
+    ex(CONFIG + "return Config.setConfigValue('tabMemory', true)")
+    ex("document.getElementById('tab-preview-panel').hidePopup(); Services.prefs.clearUserPref('browser.tabs.hoverPreview.enabled')")
+    hide_tip()
+
     # E: move the loaded tab to another workspace; Tasks still lists it.
     hide_tip()
     other = ex("const id = gZenWorkspaces.activeWorkspace; return gZenWorkspaces.getWorkspaces().find(w => w.uuid !== id)?.uuid ?? null")
@@ -81,6 +107,7 @@ try:
     else:
         check("E needs a second workspace", False, "only one workspace")
 finally:
+    ex("document.getElementById('tab-preview-panel')?.hidePopup(); Services.prefs.clearUserPref('browser.tabs.hoverPreview.enabled')")
     hide_tip()
     ex(CONFIG + f"return Config.getConfig().tabMemory === {json.dumps(was_on)} || Config.setConfigValue('tabMemory', {json.dumps(was_on)})")
     ex("""for (const t of [...gZenWorkspaces.allStoredTabs]) if (/<title>M12 /.test(decodeURIComponent(t.linkedBrowser?.currentURI?.spec || '')) || /^M12 /.test(t.label)) gBrowser.removeTab(t, { animate: false });

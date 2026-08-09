@@ -705,11 +705,12 @@
   }
 
   // Section: tab memory on hover
-  // The tab tooltip gets a second line with the tab's memory, the same
-  // number the Tasks list shows. Hovering a tab starts the reading, so it is
-  // usually ready when the tooltip appears half a second later.
+  // Hovering a tab shows its memory, the same number the Tasks list shows:
+  // a line in Firefox's tab preview card when that is on, else a line in
+  // the tab tooltip. Hovering a tab starts the reading, so it is usually
+  // ready when the card or tooltip appears half a second later.
   const tabTip = document.getElementById("tabbrowser-tab-tooltip");
-  let memLine = null;
+  let tipLine = null;
   let memRead = null; // { tab, at, text, done }: text is null until read
 
   function memoryText(info) {
@@ -733,6 +734,22 @@
   const tabOf = node => node?.closest?.("tab") ?? node?.getRootNode?.()?.host?.closest?.("tab") ?? null;
   const wantsMemory = tab => Config.getConfig().tabMemory && tab && !tab.hasAttribute("zen-empty-tab");
 
+  // Fills a line with the tab's memory now, or when the reading arrives
+  // if the line still shows that tab. still() says whether it does.
+  function showMemory(line, tab, still) {
+    if (!wantsMemory(tab)) {
+      line.hidden = true;
+      return;
+    }
+    const read = readMemory(tab);
+    const fill = () => {
+      line.textContent = read.text ?? "Memory: …";
+      line.hidden = read.text === "";
+    };
+    fill();
+    if (read.text === null) read.done.then(() => still() && fill());
+  }
+
   function onTabHover(event) {
     const tab = tabOf(event.target);
     if (wantsMemory(tab)) readMemory(tab);
@@ -740,24 +757,33 @@
 
   function onTabTipShowing(event) {
     if (event.target !== tabTip) return;
-    if (!memLine) {
-      memLine = document.createXULElement("description");
-      memLine.className = "tooltip-label mantra-tab-memory";
-      tabTip.append(memLine);
+    if (!tipLine) {
+      tipLine = document.createXULElement("description");
+      tipLine.className = "tooltip-label mantra-tab-memory";
+      tabTip.append(tipLine);
     }
     const tab = tabOf(tabTip.triggerNode);
     // Over the sound icon the tooltip says mute or unmute instead.
-    if (!wantsMemory(tab) || tab._overPlayingIcon || tab._overAudioButton) {
-      memLine.hidden = true;
-      return;
+    if (tab?._overPlayingIcon || tab?._overAudioButton) tipLine.hidden = true;
+    else showMemory(tipLine, tab, () => tabOf(tabTip.triggerNode) === tab);
+  }
+
+  // Firefox fills the preview card on open, when the mouse moves to another
+  // tab, and when the tab changes; each time it sends TabPreviewUpdated.
+  // The card is anchored to the tab it shows.
+  function onTabPreviewUpdated(event) {
+    const panel = event.target;
+    if (panel.id !== "tab-preview-panel") return;
+    const text = panel.querySelector(".tab-preview-text-container");
+    if (!text) return;
+    let line = text.querySelector(".mantra-tab-memory");
+    if (!line) {
+      line = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      line.className = "mantra-tab-memory";
+      text.querySelector(".tab-preview-uri")?.after(line) ?? text.append(line);
     }
-    const read = readMemory(tab);
-    const fill = () => {
-      memLine.textContent = read.text ?? "Memory: …";
-      memLine.hidden = read.text === "";
-    };
-    fill();
-    if (read.text === null) read.done.then(() => tabOf(tabTip.triggerNode) === tab && fill());
+    const tab = tabOf(panel.anchorNode);
+    showMemory(line, tab, () => tabOf(panel.anchorNode) === tab);
   }
 
   // The media list keeps tabs that played sound, after they pause.
@@ -960,6 +986,8 @@
     /* Firefox's own hover preview would show the tab under the mouse instead. */
     :root[mantra-browse-preview] #tab-preview-panel { display: none !important; }
     #tabbrowser-tab-tooltip > .mantra-tab-memory { margin-top: 2px; opacity: .65; }
+    #tab-preview-panel .mantra-tab-memory { color: var(--text-color-deemphasized); white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis; }
     :root[mantra-browse] tab[mantra-hl] > .tab-stack > .tab-background {
       outline: 2px solid var(--zen-primary-color, AccentColor) !important; outline-offset: -2px; }
     /* A highlighted folder is outlined and tinted as a whole, with its tabs. */
@@ -1458,6 +1486,7 @@
   gBrowser.tabContainer.addEventListener("TabAttrModified", onTabAttrModified);
   window.addEventListener("mouseover", onTabHover);
   tabTip?.addEventListener("popupshowing", onTabTipShowing);
+  window.addEventListener("TabPreviewUpdated", onTabPreviewUpdated);
   gBrowser.tabContainer.addEventListener("SSTabRestoring", onTabRestoring);
   gBrowser.addTabsProgressListener(duplicateListener);
   Store.load();
