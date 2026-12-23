@@ -1160,7 +1160,7 @@ export function buildCommands(win, helpers) {
       filter: false,
       items: () => {
         const week = Tidy.oldTabs(win, 7 * 24 * 3600 * 1000).length;
-        const row = (id, title, sub, glyph) => ({ key: `tidy:${id}`, title, sub, glyph, chord: helpers.keysFor(id) || undefined, flow: true, label: "Open", run: () => helpers.run(id) });
+        const row = (id, title, sub, glyph) => ({ key: `tidy:${id}`, title, sub, glyph, chord: helpers.keysFor(id)?.split(" ").filter(Boolean), flow: true, label: "Open", run: () => helpers.run(id) });
         const all = Ops.allTabs(win).length;
         return [
           row("tab.dedup", "Close duplicate tabs", plural(Ops.duplicateTabs(win).length, "duplicate"), "⧉"),

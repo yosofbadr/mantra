@@ -24,6 +24,11 @@ def close_palette():
     time.sleep(0.3)
 def toast():
     return ex("const t = document.getElementById('mantra-toast'); return t && !t.hidden ? t.textContent : ''")
+def until(get, ok, timeout=12):
+    """Polls, so a busy Mac gets more time and a quick one doesn't wait."""
+    end = time.time() + timeout
+    while not ok(value := get()) and time.time() < end: time.sleep(0.15)
+    return value
 def clear_toast():
     ex("const t = document.getElementById('mantra-toast'); if (t) t.hidden = true")
 def run(cid, wait=0.8):
@@ -144,9 +149,11 @@ try:
     check("F confirm lists D1C with its age", any("D1C" in r and "used 3 days ago" in r for r in st["rows"]) or any("D1C" in r and "days ago" in r for r in st["rows"]), st["rows"])
     close_palette()
     check("F nothing closed by Esc", "D1C" in labels(), labels())
-    run("tidy.unload"); act(DOWN); time.sleep(0.2); act(ENTER); time.sleep(1.5)
-    check("F unload toast", toast().startswith("Unloaded") or toast().startswith("Nothing to unload"), toast())
-    check("F D1C unloaded", tab_info("D1C")["pending"], tab_info("D1C"))
+    clear_toast(); run("tidy.unload"); until(rows, len); act(DOWN); time.sleep(0.2); act(ENTER)
+    said = until(toast, lambda t: t.startswith(("Unloaded", "Nothing to unload")))
+    check("F unload toast", said.startswith(("Unloaded", "Nothing to unload")), said)
+    info = until(lambda: tab_info("D1C"), lambda i: i["pending"])
+    check("F D1C unloaded", info["pending"], info)
 
     # G. Memory list shows sizes. F may have unloaded every web tab, so load one.
     add(page("D1Mem")); time.sleep(1)
@@ -204,14 +211,20 @@ try:
     check("J one snapshot kept", snaps == 1, snaps)
 
     # K. Duplicate notice and "other tabs with this page".
-    clear_toast(); add(f"{BASE}/dup.html"); time.sleep(1.5)
+    def dups(n):
+        """Waits until n copies of the page have loaded."""
+        got = until(lambda: labels().count("D1H dup"), lambda c: c >= n, 60)
+        check(f"K page loaded in {n} tabs", got == n, (got, ex("return gBrowser.tabs.map(t => [t.label, t.hasAttribute('busy'), t.linkedBrowser.currentURI.spec.slice(0, 60)])")))
+    clear_toast(); add(f"{BASE}/dup.html"); dups(1); time.sleep(1.5)
     check("K first copy: no notice", "Also open" not in toast(), toast())
-    clear_toast(); add(f"{BASE}/dup.html"); time.sleep(1.5)
-    check("K second copy: notice", toast().startswith("Also open in this workspace"), toast())
+    clear_toast(); add(f"{BASE}/dup.html"); dups(2)
+    said = until(toast, lambda t: t.startswith("Also open in this workspace"))
+    check("K second copy: notice", said.startswith("Also open in this workspace"), said)
     ex(f"gBrowser.selectedTab = gBrowser.tabs.filter(t => t.label === 'D1H dup').at(-1)"); time.sleep(0.5)
     first = ex("return gBrowser.tabs.indexOf(gBrowser.tabs.find(t => t.label === 'D1H dup'))")
     run("tab.otherCopies")
-    check("K g d goes to the other copy", ex("return gBrowser.tabs.indexOf(gBrowser.selectedTab)") == first)
+    at = until(lambda: ex("return gBrowser.tabs.indexOf(gBrowser.selectedTab)"), lambda i: i == first)
+    check("K g d goes to the other copy", at == first, (at, first))
     clear_toast(); ex(f"{TIDY}.restoreTabs(window, [{{url: '{BASE}/dup.html', title: 'D1H dup'}}])"); time.sleep(0.5)
     ex("gBrowser.selectedTab = gBrowser.tabs.filter(t => t.label === 'D1H dup').at(-1)"); time.sleep(1.5)
     check("K restored copy: no notice", "Also open" not in toast(), toast())
@@ -223,6 +236,8 @@ try:
     run("tidy.menu")
     r = rows()
     check("L tidy menu rows", len(r) == 8 and any("Close duplicate tabs" in x for x in r), r)
+    caps = ex("return [...document.querySelectorAll('#mantra-pal .zp-row')].map(r => [...r.querySelectorAll('kbd')].map(k => k.textContent))")
+    check("L one key cap per key", caps[:1] == [["⌘.", "t", "d"]] and all(c.strip() for row in caps for c in row), caps)
     close_palette()
 finally:
     close_palette()
