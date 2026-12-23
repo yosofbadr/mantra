@@ -649,7 +649,8 @@
   }
 
   // Returns true while the chord is still waiting for more keys.
-  function chordKey({ key, ctrl = false, alt = false, meta = false }) {
+  // us: what a US keyboard has on this key, tried when key isn't mapped.
+  function chordKey({ key, us = null, ctrl = false, alt = false, meta = false }) {
     if (!chord) return false;
     if (MODIFIER_KEYS.has(key)) return true;
     if (key === "Escape") {
@@ -669,7 +670,9 @@
       endChord();
       return false;
     }
-    const next = currentNode().children.get(key);
+    const { children } = currentNode();
+    if (us && !children.has(key) && children.has(us)) key = us;
+    const next = children.get(key);
     if (!next) {
       if (chord.shown) toast(`${chordText([...chord.path, key])} isn't mapped`);
       endChord();
@@ -1367,12 +1370,7 @@
   }
 
   function matchesShortcut(event, text) {
-    const shortcut = Config.parseShortcut(text);
-    if (!shortcut) return false;
-    if (event.metaKey !== shortcut.meta || event.ctrlKey !== shortcut.ctrl || event.altKey !== shortcut.alt) return false;
-    if (shortcut.shift && !event.shiftKey) return false;
-    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    return key === shortcut.key;
+    return Keys.matchesShortcut(event, Config.parseShortcut(text));
   }
 
   function onKeyDown(event) {
@@ -1405,14 +1403,14 @@
 
     if (chord) {
       consume(event);
-      if (!event.repeat) chordKey({ key: event.key, ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey });
+      if (!event.repeat) chordKey(Keys.chordKey(event));
       return;
     }
     if (spacePending) {
       consume(event);
       if (event.key === " " && event.repeat) return; // Space is still down.
       startChord("space");
-      chordKey({ key: event.key, ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey });
+      chordKey(Keys.chordKey(event));
       return;
     }
     if (event.defaultPrevented || event.isComposing) return;
@@ -1471,7 +1469,7 @@
     if (event.key !== " " || !plain) {
       if (event.repeat && !chromeNormal.pending) return;
       chromeNormal.setMap(vimMap());
-      const name = Keys.keyName(event);
+      const name = Keys.keyName(event, typed => chromeNormal.expects(typed));
       if (name && chromeNormal.key(name)) consume(event);
       return;
     }

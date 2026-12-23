@@ -11,6 +11,7 @@
 // the layout from before.
 
 import * as Ops from "./ops.sys.mjs";
+import { typedKey } from "./keys.sys.mjs";
 
 const CSS_URL = new URL("arrange.css", import.meta.url).href;
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -35,6 +36,8 @@ const ARROWS = {
   ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",
   h: "left", l: "right", k: "up", j: "down", H: "left", L: "right", K: "up", J: "down",
 };
+
+const arrangeKey = event => typedKey(event, key => key in PRESETS || key in ARROWS || "rf= ".includes(key));
 
 const HINTS = {
   panes: "Arrows pick · ⇧ swap · 1–9 place · Tab cells · Enter done",
@@ -271,7 +274,7 @@ export class Arrange {
   handleKey(event) {
     const state = this.#state;
     if (!state) return false;
-    const { key } = event;
+    const key = arrangeKey(event);
     // A shortcut (⌘W, the leader) closes the card and does its usual job.
     if (event.metaKey || event.ctrlKey || event.altKey) {
       this.close();
@@ -307,7 +310,7 @@ export class Arrange {
 
   #cellsKey(event) {
     const state = this.#state;
-    const { key } = event;
+    const key = arrangeKey(event);
     const direction = ARROWS[key];
     if (direction) {
       const { cursor } = state;

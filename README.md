@@ -61,6 +61,10 @@ Remove Mantra in Sine's list of mods and restart Zen. Your settings and saved ta
 
 If you'd rather keep Zen's own address bar for `⌘T` and `⌘L`, change **Address shortcuts** in the settings.
 
+### Other keyboard layouts
+
+The keys in these docs are the ones on a US keyboard. On another layout, Mantra uses the character you type. If nothing is bound to it, Mantra uses the US character on the same key. So `л` works as `k` on a Russian keyboard, and `é` as `2` on a French one without `Shift`. Text you type isn't changed.
+
 ## If something goes wrong
 
 A notice at the bottom right tells you when `mantra.json` has a mistake, when a saved file was damaged, or when part of Mantra didn't start, for example after a Zen update. The parts that did start keep working.

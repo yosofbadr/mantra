@@ -5,6 +5,7 @@
 
 import * as Config from "./config.sys.mjs";
 import { logError } from "./health.sys.mjs";
+import { isLatin, typedKey } from "./keys.sys.mjs";
 
 const CSS_URL = new URL("settings.css", import.meta.url).href;
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -81,7 +82,10 @@ function shortcutText(event) {
   if (event.shiftKey) parts.push("Shift");
   if (event.metaKey) parts.push("Cmd");
   // Letters as capitals, as macOS menus show them. parseShortcut ignores case.
-  parts.push(event.key.length === 1 ? event.key.toUpperCase() : event.key);
+  // A Russian or Greek letter is saved as the US letter on that key, so the
+  // shortcut also works after you switch layouts.
+  const key = typedKey(event, isLatin);
+  parts.push(key.length === 1 ? key.toUpperCase() : key);
   return parts.join("+");
 }
 
@@ -132,7 +136,7 @@ export class Settings {
       this.#record(event);
       return true;
     }
-    const { key } = event;
+    const key = typedKey(event, isLatin);
     if (event.metaKey || event.ctrlKey || event.altKey) {
       // Any shortcut closes the card and does its usual job.
       this.close();

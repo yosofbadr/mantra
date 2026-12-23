@@ -47,6 +47,8 @@ function folderOf(tab) {
 
 // Keys that act on the highlighted row, so they do nothing in an empty
 // workspace.
+// Every plain key handleKey uses, for other keyboard layouts.
+const BROWSE_KEYS = "jkJKGgzm'olhHLvxrypPau/?MRc0123456789";
 const NEEDS_ROW = new Set(["<Enter>", "o", "l", "<Right>", "h", "<Left>", "J", "K", "v", "x", "r", "y", "a"]);
 
 export class BrowseMode {
@@ -535,9 +537,16 @@ export class BrowseMode {
 
   // Section: keys
 
+  // Whether a typed character does something now. If not, handleKey takes the
+  // one a US keyboard has there.
+  #uses(name) {
+    if (this.#pending === "m" || this.#pending === "'") return Keys.isLatin(name);
+    return name.startsWith("<") || BROWSE_KEYS.includes(name);
+  }
+
   // Takes every key while browsing, so nothing reaches the page.
   handleKey(event) {
-    const name = Keys.keyName(event);
+    const name = Keys.keyName(event, typed => this.#uses(typed));
     if (!name) return true;
     if (event.repeat && !["j", "k", "<Down>", "<Up>", "J", "K"].includes(name)) return true;
     if (this.#confirm) {

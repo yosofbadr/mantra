@@ -3,6 +3,8 @@
 // changed in mantra.json show here too. Type to filter, Esc or ? closes.
 // No network code.
 
+import { isLatin, typedKey } from "./keys.sys.mjs";
+
 const CSS_URL = new URL("cheatsheet.css", import.meta.url).href;
 const HTML = "http://www.w3.org/1999/xhtml";
 const SCROLL_KEYS = { ArrowDown: 40, ArrowUp: -40, PageDown: "page", PageUp: "-page", Home: "top", End: "end" };
@@ -57,7 +59,7 @@ export class CheatSheet {
     const { key } = event;
     const { input, body } = this.#el;
     if (event.metaKey || event.ctrlKey || event.altKey) {
-      if (event.metaKey && !event.ctrlKey && !event.altKey && EDIT_KEYS.has(key)) return false;
+      if (event.metaKey && !event.ctrlKey && !event.altKey && EDIT_KEYS.has(typedKey(event, isLatin))) return false;
       // Any other shortcut closes the sheet and does its usual job.
       this.close();
       return false;

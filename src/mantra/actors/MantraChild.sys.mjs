@@ -32,7 +32,7 @@
 // from the browser window; the page can't send them. See pagedata.sys.mjs.
 
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
-import { keyName, NormalMode, vimKeyMap, PAGE_ACTIONS } from "../keys.sys.mjs";
+import { chordKey, keyName, matchesShortcut, NormalMode, vimKeyMap, PAGE_ACTIONS } from "../keys.sys.mjs";
 import * as Page from "../pagedata.sys.mjs";
 import { PageKeys, REPEATABLE } from "../pagekeys.sys.mjs";
 
@@ -76,14 +76,6 @@ function settings() {
     sidebarRight: shared.get("mantra:sidebarRight") === true,
     vimKeys: value?.vimKeys && typeof value.vimKeys === "object" ? value.vimKeys : vimKeyMap(),
   };
-}
-
-function matchesShortcut(event, shortcut) {
-  if (!shortcut) return false;
-  if (event.metaKey !== shortcut.meta || event.ctrlKey !== shortcut.ctrl || event.altKey !== shortcut.alt) return false;
-  if (shortcut.shift && !event.shiftKey) return false;
-  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-  return key === shortcut.key;
 }
 
 export class MantraChild extends JSWindowActorChild {
@@ -269,7 +261,8 @@ export class MantraChild extends JSWindowActorChild {
       return;
     }
     if (event.key !== " " || !plain) {
-      const name = keyName(event);
+      this.#normal.setMap(vimKeys);
+      const name = keyName(event, typed => this.#normal.expects(typed));
       if (event.repeat && !this.#normal.pending) {
         // A held scroll key keeps scrolling. Other held keys go to the page.
         const last = this.#lastPage;
@@ -281,7 +274,6 @@ export class MantraChild extends JSWindowActorChild {
       }
       this.#lastPage = null;
       this.#lastKeyName = name;
-      this.#normal.setMap(vimKeys);
       if (name && this.#normal.key(name)) this.#consume(event);
       return;
     }
@@ -375,12 +367,7 @@ export class MantraChild extends JSWindowActorChild {
 
   #sendKey(event) {
     this.#chordAt = Date.now();
-    this.#send("Mantra:Key", {
-      key: event.key,
-      ctrl: event.ctrlKey,
-      alt: event.altKey,
-      meta: event.metaKey,
-    });
+    this.#send("Mantra:Key", chordKey(event));
   }
 
   #startChord(source) {

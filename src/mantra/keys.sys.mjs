@@ -9,8 +9,79 @@
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "OS", "AltGraph"]);
 const NAMED = { Escape: "Esc", Enter: "Enter", Backspace: "BS", Tab: "Tab", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right" };
 
+// Section: keyboard layouts
+// Mantra's keys are characters on a US keyboard. On another layout the
+// character you type counts first. When it does nothing, the character a US
+// keyboard has on the same key counts: "л" is k, and "é" on a French
+// keyboard is 2.
+
+// Keys other than letters and digits: [plain, with Shift].
+const US_KEYS = {
+  Backquote: "`~", Minus: "-_", Equal: "=+", BracketLeft: "[{", BracketRight: "]}", Backslash: "\\|",
+  Semicolon: ";:", Quote: "'\"", Comma: ",<", Period: ".>", Slash: "/?",
+};
+const US_SHIFT_DIGITS = ")!@#$%^&*(";
+
+// The character a US keyboard has on this key, or null when the typed one is
+// already one that keyboard has. Digit keys also count when they need Shift
+// for their digit, as on a French keyboard.
+function usKey({ key, code = "", shiftKey }) {
+  if (key.length !== 1) return null;
+  const digit = /^Digit(\d)$/.exec(code)?.[1];
+  if (key.charCodeAt(0) < 128) return digit && !shiftKey && !/\d/.test(key) ? digit : null;
+  if (digit) return shiftKey ? US_SHIFT_DIGITS[digit] : digit;
+  const letter = /^Key([A-Z])$/.exec(code)?.[1];
+  if (letter) return shiftKey ? letter : letter.toLowerCase();
+  return US_KEYS[code]?.[shiftKey ? 1 : 0] ?? null;
+}
+
+// True for characters of the Latin alphabet, digits, signs and named keys.
+export function isLatin(key) {
+  return key.length > 1 || key.charCodeAt(0) < 128 || /\p{Script=Latin}/u.test(key);
+}
+
+// Some layouts type brackets and other signs with Option, such as Option+5
+// for "[" on a German keyboard. On a US keyboard Option never types those.
+function typedWithOption(event) {
+  return event.altKey && !event.ctrlKey && !event.metaKey && /^[!-/:-@[-`{-~]$/.test(event.key);
+}
+
+// The key to act on. uses(key) says whether a typed character does something
+// here. Without it, only the character's place on a US keyboard counts.
+export function typedKey(event, uses = () => false) {
+  return uses(event.key) ? event.key : usKey(event) ?? event.key;
+}
+
+// A key for a chord: us is the character to try when key isn't mapped.
+export function chordKey(event) {
+  return {
+    key: event.key,
+    us: usKey(event),
+    ctrl: event.ctrlKey,
+    alt: event.altKey && !typedWithOption(event),
+    meta: event.metaKey,
+  };
+}
+
+// Whether a keydown is this shortcut, as parseShortcut returns it.
+export function matchesShortcut(event, shortcut) {
+  if (!shortcut) return false;
+  if (event.metaKey !== shortcut.meta || event.ctrlKey !== shortcut.ctrl || event.altKey !== shortcut.alt) return false;
+  if (shortcut.shift && !event.shiftKey) return false;
+  return [event.key, usKey(event)].some(key => key && (key.length === 1 ? key.toLowerCase() : key) === shortcut.key);
+}
+
 // The name of a keydown, or null for a lone modifier or a key we don't name.
-export function keyName(event) {
+// uses(name) says whether a name does something here, as in typedKey.
+export function keyName(event, uses = () => true) {
+  const name = nameOf(event);
+  if (!name || uses(name)) return name;
+  if (typedWithOption(event)) return event.key;
+  const us = usKey(event);
+  return us ? nameOf({ key: us, code: event.code, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, altKey: event.altKey, metaKey: event.metaKey }) : name;
+}
+
+function nameOf(event) {
   if (MODIFIER_KEYS.has(event.key)) return null;
   const mods = (event.ctrlKey ? "C-" : "") + (event.altKey ? "A-" : "") + (event.metaKey ? "M-" : "");
   let key = event.key;
@@ -72,6 +143,11 @@ export class Sequencer {
 
   get typed() {
     return this.#typed;
+  }
+
+  // Whether this key would continue or start a sequence.
+  accepts(name) {
+    return [this.#typed + name, name].some(typed => this.#map.has(typed) || this.#prefixes.has(typed));
   }
 
   // Sequences that start with what was typed so far, for a key menu.
@@ -276,6 +352,11 @@ export class NormalMode {
 
   get pending() {
     return !!this.#argFor || !!this.#sequencer.typed || !!this.#count;
+  }
+
+  // Whether this key means something now, for keyName.
+  expects(name) {
+    return this.#argFor ? isLatin(name) : /^[0-9]$/.test(name) || this.#sequencer.accepts(name);
   }
 
   reset() {

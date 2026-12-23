@@ -6,8 +6,11 @@
 // the page's scripts can't see or change. No network code.
 
 import * as Data from "./pagedata.sys.mjs";
+import { isLatin, typedKey } from "./keys.sys.mjs";
 
 const STEP_PX = 70;
+// What visual mode uses. See #visualKey.
+const VISUAL_KEYS = new Set("hljkwbe0^$gGoVvy");
 const HINT_CHARS = "asdfjklghqweruio";
 const MAX_SCANNED = 20000;
 const RATE_STEP = 0.25;
@@ -483,7 +486,7 @@ export class PageKeys {
       hints.typed = hints.typed.slice(0, -1);
       this.#renderHints();
     } else if (event.key.length === 1) {
-      const typed = hints.typed + event.key.toLowerCase();
+      const typed = hints.typed + typedKey(event, isLatin).toLowerCase();
       const matches = hints.items.filter(item => item.label.startsWith(typed));
       if (matches.length === 1 && matches[0].label === typed) {
         const { action } = hints;
@@ -637,7 +640,7 @@ export class PageKeys {
     const visual = this.#visual;
     const g = visual.g;
     visual.g = false;
-    switch (event.key) {
+    switch (typedKey(event, key => VISUAL_KEYS.has(key))) {
       case "Escape":
         selection.collapseToEnd?.();
         this.exit();

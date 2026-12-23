@@ -16,6 +16,7 @@ import * as Query from "./query.sys.mjs";
 import * as Apps from "./apps.sys.mjs";
 import * as Address from "./address.sys.mjs";
 import * as Ops from "../ops.sys.mjs";
+import * as Keys from "../keys.sys.mjs";
 import * as Browse from "../browse.sys.mjs";
 import * as Undo from "../undo.sys.mjs";
 import * as Tidy from "../tidy.sys.mjs";
@@ -227,7 +228,8 @@ class Palette {
   // Called by window.js for every key while the palette is open.
   // Returns true if the key was used here.
   handleKey(event) {
-    const { key } = event;
+    // Plain keys are text. With Cmd or Ctrl, any keyboard layout works.
+    const key = event.metaKey || event.ctrlKey ? Keys.typedKey(event, Keys.isLatin) : event.key;
     const meta = event.metaKey;
     const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;
     const view = this.#view();

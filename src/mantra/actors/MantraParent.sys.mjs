@@ -35,7 +35,8 @@ export class MantraParent extends JSWindowActorParent {
     } else if (name === "Mantra:Key") {
       const key = data?.key;
       if (!win || typeof key !== "string" || !key || key.length > MAX_KEY_LENGTH) return this.#endChord();
-      if (!win.mantra.chordKey({ key, ctrl: !!data.ctrl, alt: !!data.alt, meta: !!data.meta })) this.#endChord();
+      const us = typeof data.us === "string" && data.us.length === 1 ? data.us : null;
+      if (!win.mantra.chordKey({ key, us, ctrl: !!data.ctrl, alt: !!data.alt, meta: !!data.meta })) this.#endChord();
     } else if (name === "Mantra:Normal") {
       const { command, arg = null, count = 1 } = data ?? {};
       if (!win || typeof command !== "string" || command.length > 60) return;
