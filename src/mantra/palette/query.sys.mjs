@@ -10,6 +10,7 @@
 // those, a web search.
 
 import * as Sources from "./sources.sys.mjs";
+import { logError } from "../health.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -77,7 +78,7 @@ export function load() {
         });
       }
     } catch (error) {
-      console.error("[mantra] can't read bookmark keywords", error);
+      logError("can't read bookmark keywords", error);
     }
     try {
       const service = searchService();
@@ -92,7 +93,7 @@ export function load() {
         }
       }
     } catch (error) {
-      console.error("[mantra] can't read search engine aliases", error);
+      logError("can't read search engine aliases", error);
     }
     links = found;
     loading = null;
@@ -247,7 +248,7 @@ export async function resolve(win, term, taken = new Set(), options = {}) {
     const row = rows.find(r => hostOf(r.url).includes(t)) ?? rows[0];
     if (row) return { url: row.url, title: row.title || row.url };
   } catch (error) {
-    console.error("[mantra] quick split history lookup failed", error);
+    logError("quick split history lookup failed", error);
   }
   const engine = Sources.cachedEngine() ?? (await Sources.defaultEngine());
   const submission = engine?.getSubmission(term);

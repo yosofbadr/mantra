@@ -3,7 +3,9 @@
 Mantra is plain JavaScript with no build step and no dependencies. Sine loads two files from `src/mantra`:
 
 - `mantra.sys.mjs`, once per browser session. It registers the page side and reads the config.
-- `mantra.uc.js`, in every browser window. It handles keys, runs chords, draws the chord menu and hosts the palette.
+- `mantra.uc.js`, in every browser window. It starts `window.js` and shows a notice if that fails.
+
+`window.js` handles keys, runs chords, draws the chord menu and hosts the palette.
 
 ## Files
 
@@ -23,12 +25,25 @@ Mantra is plain JavaScript with no build step and no dependencies. Sine loads tw
 | `tasks.sys.mjs` | Memory and CPU for each tab |
 | `settings.sys.mjs`, `cheatsheet.sys.mjs` | The two cards |
 | `config.sys.mjs`, `store.sys.mjs` | `mantra.json` and `mantra-state.json` |
+| `files.sys.mjs` | Reads and writes those files, with backups |
+| `health.sys.mjs` | Errors, problems and the text for Copy diagnostics |
+| `notice.sys.mjs` | The notice at the bottom right |
 | `page.sys.mjs` | Asks a page for its links, headings, text and media |
 | `pagedata.sys.mjs`, `pagekeys.sys.mjs` | Answer that, and run scrolling, hints and visual mode. Both run inside the page's process. |
 | `actors/` | Connects the page's process to the browser window |
 | `palette/` | The palette: UI, sources, filters, query syntax, matching, ranking |
 
 Imports are relative and other paths come from the file's own location, so `src/mantra` works from any folder.
+
+## When something breaks
+
+Mantra uses Zen's internals, so an update can break part of it. Each step of the start in `window.js` runs in `part(name, …)`. When one throws, the notice names it and the others still run. If the palette can't open, `⌘T` and `⌘L` open Zen's own search.
+
+Use `logError(what, error)` from `health.sys.mjs` instead of `console.error`. The error then shows up in Copy diagnostics. `what` is a fixed text, because people paste the result in public. Pass addresses and titles as extra arguments, which go only to the console.
+
+Load Zen's and Firefox's modules when you need them, not with an `import` at the top. A module that has moved then breaks one feature and not everything.
+
+Call `Ops.refusePrivate(win)` before you save anything about a window's tabs, and add the command to `SAVES_TABS` in `commands.sys.mjs`.
 
 ## Pages are not trusted
 

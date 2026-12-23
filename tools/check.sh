@@ -8,8 +8,8 @@ fail() { echo "FAIL $1" >&2; FAILED=1; }
 for FILE in $(git ls-files -co --exclude-standard '*.mjs'); do
   [ -f "$FILE" ] && { node --check "$FILE" || fail "syntax: $FILE"; }
 done
-# A .js file that Zen runs as a plain script.
-node --check src/mantra/mantra.uc.js || fail "syntax: src/mantra/mantra.uc.js"
+# .js files that Zen runs as plain scripts.
+for FILE in src/mantra/mantra.uc.js src/mantra/window.js; do node --check "$FILE" || fail "syntax: $FILE"; done
 python3 - <<'PY' || fail "syntax: a Python file in tools"
 import ast, pathlib, sys
 bad = 0
@@ -32,6 +32,7 @@ problems = [f"no {key}" for key in ("id", "name", "description", "author", "home
 problems += [f"{path} doesn't exist" for path in theme.get("scripts", {}) if not pathlib.Path(path).is_file()]
 try: datetime.date.fromisoformat(theme.get("updatedAt", ""))
 except ValueError: problems.append("updatedAt isn't a date like 2026-12-31")
+if f'VERSION = "{theme.get("version")}"' not in pathlib.Path("src/mantra/health.sys.mjs").read_text(): problems.append("VERSION in src/mantra/health.sys.mjs is different")
 if f"## {theme.get('version')} " not in pathlib.Path("CHANGELOG.md").read_text(): problems.append("CHANGELOG.md has no section for this version")
 print("\n".join(problems), file=sys.stderr, end="\n" if problems else "")
 sys.exit(bool(problems))

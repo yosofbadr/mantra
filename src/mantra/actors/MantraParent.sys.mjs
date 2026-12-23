@@ -15,6 +15,8 @@
 // The browser window can also hand a running chord to this page with
 // continueChord(), when a command switched to this tab while Space is held.
 
+import { logError } from "../health.sys.mjs";
+
 const ALLOWED = new Set(["focus-sidebar", "palette"]);
 const SOURCES = new Set(["leader", "space", "space-hold"]);
 const MAX_KEY_LENGTH = 20; // Longest named key we care about is "ArrowRight".
@@ -83,7 +85,7 @@ export class MantraParent extends JSWindowActorParent {
     try {
       fn();
     } catch (error) {
-      console.error("[mantra] command failed", error);
+      logError("a key from a page failed", error);
       this.#endChord();
     }
   }

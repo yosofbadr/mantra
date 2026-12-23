@@ -10,6 +10,7 @@
 
 import * as Store from "./store.sys.mjs";
 import * as Sources from "./palette/sources.sys.mjs";
+import * as Ops from "./ops.sys.mjs";
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 // SessionStore through the tab's window: Zen doesn't serve the module at
@@ -124,6 +125,7 @@ export function harpoonIndex(win, tab) {
 
 // Returns { added: n } with the new slot number, { already: n }, or { full: true }.
 export function harpoonAdd(win, tab) {
+  Ops.refusePrivate(win);
   const already = harpoonIndex(win, tab);
   if (already) return { already };
   const list = harpoon(win);
@@ -135,6 +137,7 @@ export function harpoonAdd(win, tab) {
 
 // Puts the tab in slot n (1-4), replacing what was there.
 export function harpoonSet(win, n, tab) {
+  Ops.refusePrivate(win);
   const list = harpoon(win).filter(s => s.id !== storedId(tab));
   const slot = slotFor(tab);
   if (n - 1 < list.length) list[n - 1] = slot;
@@ -164,6 +167,7 @@ export function harpoonClear(win) {
 // Keeps titles and URLs up to date for slots whose tab is open.
 export function harpoonRefresh(win) {
   const list = harpoon(win);
+  if (Ops.isPrivate(win)) return list;
   let changed = false;
   for (const slot of list) {
     const tab = findTabById(win, slot.id);
@@ -185,7 +189,7 @@ export async function harpoonGo(win, n) {
   const tab = await goToSlot(win, slot);
   // A reopened page gets a new tab: point the slot at it. Keep the saved
   // URL and title, the new tab is still loading.
-  if (tab && tab !== findTabById(win, slot.id)) {
+  if (tab && tab !== findTabById(win, slot.id) && !Ops.isPrivate(win)) {
     const list = harpoon(win);
     list[n - 1] = { ...slot, id: tabId(tab) };
     saveHarpoon(win, list);
@@ -207,6 +211,7 @@ export function marks() {
 
 export function setMark(key, tab) {
   if (!isMarkKey(key)) return false;
+  Ops.refusePrivate(tab.ownerDocument.defaultView);
   Store.set("marks", { ...marks(), [key]: slotFor(tab) });
   return true;
 }
@@ -221,7 +226,7 @@ export async function goToMark(win, key) {
   const slot = marks()[key];
   if (!slot) return null;
   const tab = await goToSlot(win, slot);
-  if (tab && tab !== findTabById(win, slot.id)) Store.set("marks", { ...marks(), [key]: { ...slot, id: tabId(tab) } });
+  if (tab && tab !== findTabById(win, slot.id) && !Ops.isPrivate(win)) Store.set("marks", { ...marks(), [key]: { ...slot, id: tabId(tab) } });
   return tab;
 }
 

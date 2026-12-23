@@ -25,7 +25,8 @@ gBrowser.addTrustedTab = function (url, options) {
   if (String(url).startsWith('data:') && !options?.createLazyBrowser) window.__testPages.set(tab, url);
   return tab;
 };"""
-_LOADING = """for (const tab of window.__testPages.keys()) {
+_LOADING = """if (!window.__testPages) return 0;
+for (const tab of window.__testPages.keys()) {
   const page = tab.isConnected && !tab.hasAttribute('pending') ? tab.linkedBrowser : null;
   if (!page || (page.currentURI?.spec !== 'about:blank' && !tab.hasAttribute('busy'))) window.__testPages.delete(tab);
 }
@@ -42,7 +43,10 @@ def act(*steps, release=True):
         else: a += [{"type":"keyDown","value":s},{"type":"keyUp","value":s}]
     m.cmd("WebDriver:PerformActions", {"actions":[{"type":"key","id":"kb","actions":a}]})
     if release: m.cmd("WebDriver:ReleaseActions", {})
-m.cmd("WebDriver:ExecuteScript", {"script": _WATCH_PAGES, "args": []})
+def watch_pages():
+    """Makes ex() wait for pages in this window too. Call after switching to a new window."""
+    m.cmd("WebDriver:ExecuteScript", {"script": _WATCH_PAGES, "args": []})
+watch_pages()
 # Never bring the test window to the front: the user keeps working in other
 # apps. focusmanager.testmode (set in the test profile's user.js, and here
 # in case it is missing) makes the window act as focused so keys reach it.

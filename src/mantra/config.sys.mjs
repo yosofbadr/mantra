@@ -1,12 +1,18 @@
 // Mantra config. One JSON file in the profile:
 //   <profile>/chrome/mantra.json
 // It lives outside the mod folder so updating the mod doesn't overwrite it.
-// A missing or broken file means defaults. Only this file is read or written.
+// A missing file means defaults. After each good load a copy goes to
+// mantra.backup.json. When mantra.json has a typo, the settings stay as they
+// were, or come from that copy on a new start, and a notice says where the
+// typo is. Wrong values are named too, and only those use the default.
 // No network code.
 
 import { splitSequence, vimKeyMap } from "./keys.sys.mjs";
+import { pathOf, readFile, writeFile } from "./files.sys.mjs";
+import * as Health from "./health.sys.mjs";
 
 const FILE_NAME = "mantra.json";
+const BACKUP_NAME = "mantra.backup.json";
 const SHARED_KEY = "mantra:keys";
 export const CHANGED_TOPIC = "mantra-config-changed";
 
@@ -143,11 +149,10 @@ export function cleanRule(raw) {
 
 const MAX_FAVORITES = 50;
 
-let config = { ...DEFAULTS, keys: {}, aliases: {}, favorites: [], vimKeys: {}, chains: {}, quickmarks: {}, rules: [] };
 let loaded = null;
 
 function filePath() {
-  return PathUtils.join(PathUtils.profileDir, "chrome", FILE_NAME);
+  return pathOf(FILE_NAME);
 }
 
 export function configPath() {
@@ -180,66 +185,114 @@ export function parseShortcut(text) {
   return result;
 }
 
-function clean(raw) {
-  const next = { ...DEFAULTS, keys: {}, aliases: {}, favorites: [], vimKeys: {}, chains: {}, quickmarks: {}, rules: [] };
-  if (!raw || typeof raw !== "object") return next;
-  if (typeof raw.vim === "boolean") next.vim = raw.vim;
-  if (raw.space === "dual" || raw.space === "leader") next.space = raw.space;
-  if (Number.isFinite(raw.spaceFollowMs)) next.spaceFollowMs = Math.min(500, Math.max(0, raw.spaceFollowMs));
-  if (parseShortcut(raw.leader)) next.leader = raw.leader;
-  if (raw.palette === "" || parseShortcut(raw.palette)) next.palette = raw.palette;
-  if (raw.theme === "clean" || raw.theme === "terminal") next.theme = raw.theme;
-  if (typeof raw.tabNumbers === "boolean") next.tabNumbers = raw.tabNumbers;
-  if (typeof raw.browsePreview === "boolean") next.browsePreview = raw.browsePreview;
-  if (typeof raw.tabMemory === "boolean") next.tabMemory = raw.tabMemory;
-  next.search = { ...DEFAULTS.search };
-  if (raw.search && typeof raw.search === "object") {
-    for (const kind of Object.keys(DEFAULTS.search)) {
-      if (typeof raw.search[kind] === "boolean") next.search[kind] = raw.search[kind];
+const BOOLEANS = ["vim", "tabNumbers", "browsePreview", "tabMemory"];
+const CHOICES = {
+  space: ["dual", "leader"],
+  theme: ["clean", "terminal"],
+  afterClose: ["zen", "last", "parent"],
+  duplicates: ["notify", "off"],
+  newTab: ["mantra", "zen"],
+};
+const RANGES = { spaceFollowMs: [0, 500], menuDelay: [0, 3000], snapshots: [0, 100], snapshotMinutes: [5, 24 * 60] };
+
+const isMap = value => !!value && typeof value === "object" && !Array.isArray(value);
+const quoted = value => {
+  const text = JSON.stringify(value) ?? String(value);
+  return text.length > 60 ? "that" : text;
+};
+
+// The settings a file asks for. bad gets one line for each value that can't
+// be used, in words for the notice.
+function clean(raw, bad = []) {
+  const next = { ...DEFAULTS, search: { ...DEFAULTS.search }, keys: {}, aliases: {}, favorites: [], vimKeys: {}, chains: {}, quickmarks: {}, rules: [] };
+  if (!isMap(raw)) return next;
+  for (const name of Object.keys(raw)) {
+    // "_note" and "$schema" are free for your own notes.
+    if (!Object.hasOwn(DEFAULTS, name) && !/^[_$/]/.test(name)) bad.push(`there is no setting called ${quoted(name)}`);
+  }
+  const given = name => raw[name] !== undefined;
+  for (const name of BOOLEANS) {
+    if (typeof raw[name] === "boolean") next[name] = raw[name];
+    else if (given(name)) bad.push(`${name} should be true or false, not ${quoted(raw[name])}`);
+  }
+  for (const [name, words] of Object.entries(CHOICES)) {
+    if (words.includes(raw[name])) next[name] = raw[name];
+    else if (given(name)) bad.push(`${name} should be ${words.map(quoted).join(" or ")}, not ${quoted(raw[name])}`);
+  }
+  for (const [name, [min, max]] of Object.entries(RANGES)) {
+    if (!given(name)) continue;
+    if (!Number.isFinite(raw[name])) {
+      bad.push(`${name} should be a number, not ${quoted(raw[name])}`);
+      continue;
     }
+    next[name] = Math.min(max, Math.max(min, name === "snapshots" ? Math.round(raw[name]) : raw[name]));
+    if (raw[name] < min || raw[name] > max) bad.push(`${name} should be from ${min} to ${max}, not ${raw[name]}`);
   }
-  if (Number.isFinite(raw.menuDelay)) next.menuDelay = Math.min(3000, Math.max(0, raw.menuDelay));
-  if (raw.keys && typeof raw.keys === "object") {
-    for (const [chord, id] of Object.entries(raw.keys)) {
-      if (typeof chord !== "string" || !chord.trim()) continue;
-      if (id === null || typeof id === "string") next.keys[chord.trim().replace(/\s+/g, " ")] = id;
+  for (const name of ["leader", "palette"]) {
+    if (parseShortcut(raw[name]) || (name === "palette" && raw[name] === "")) next[name] = raw[name];
+    else if (given(name)) bad.push(`${name} should be a shortcut such as ${quoted(DEFAULTS[name])}, not ${quoted(raw[name])}`);
+  }
+
+  // The entries of a group. take(key, value) puts one in next and returns
+  // true, or returns false when it can't be used.
+  const entries = (name, take) => {
+    if (!given(name)) return;
+    if (!isMap(raw[name])) {
+      bad.push(`${name} should be a group in { }`);
+      return;
     }
-  }
-  if (raw.aliases && typeof raw.aliases === "object") {
-    for (const [alias, id] of Object.entries(raw.aliases)) {
-      const word = typeof alias === "string" ? alias.trim().toLowerCase() : "";
-      if (word && !/\s/.test(word) && typeof id === "string") next.aliases[word] = id;
+    for (const [key, value] of Object.entries(raw[name])) {
+      if (!take(key, value)) bad.push(`${name} has an entry that can't be used: ${quoted(key)}`);
     }
-  }
-  if (Array.isArray(raw.favorites)) {
-    next.favorites = raw.favorites
-      .filter(f => f && typeof f.key === "string" && f.key)
-      .slice(0, MAX_FAVORITES)
-      .map(f => ({ key: f.key, title: typeof f.title === "string" ? f.title : f.key, url: typeof f.url === "string" ? f.url : "" }));
-  }
-  if (raw.vimKeys && typeof raw.vimKeys === "object" && !Array.isArray(raw.vimKeys)) {
-    for (const [sequence, id] of Object.entries(raw.vimKeys)) {
-      if (sequence && splitSequence(sequence).join("") === sequence && (id === null || typeof id === "string")) next.vimKeys[sequence] = id;
+  };
+  const list = (name, take) => {
+    if (!given(name)) return;
+    if (!Array.isArray(raw[name])) bad.push(`${name} should be a list in [ ]`);
+    else raw[name].forEach((value, i) => take(value) || bad.push(`${name} has an entry that can't be used: number ${i + 1}`));
+  };
+  entries("search", (kind, on) => {
+    if (!Object.hasOwn(DEFAULTS.search, kind) || typeof on !== "boolean") return false;
+    next.search[kind] = on;
+    return true;
+  });
+  entries("keys", (chord, id) => {
+    if (!chord.trim() || (id !== null && typeof id !== "string")) return false;
+    next.keys[chord.trim().replace(/\s+/g, " ")] = id;
+    return true;
+  });
+  entries("aliases", (alias, id) => {
+    const word = alias.trim().toLowerCase();
+    if (!word || /\s/.test(word) || typeof id !== "string") return false;
+    next.aliases[word] = id;
+    return true;
+  });
+  list("favorites", f => {
+    if (typeof f?.key !== "string" || !f.key) return false;
+    if (next.favorites.length < MAX_FAVORITES) {
+      next.favorites.push({ key: f.key, title: typeof f.title === "string" ? f.title : f.key, url: typeof f.url === "string" ? f.url : "" });
     }
-  }
-  if (["zen", "last", "parent"].includes(raw.afterClose)) next.afterClose = raw.afterClose;
-  if (Number.isInteger(raw.snapshots)) next.snapshots = Math.min(100, Math.max(0, raw.snapshots));
-  if (Number.isFinite(raw.snapshotMinutes)) next.snapshotMinutes = Math.min(24 * 60, Math.max(5, raw.snapshotMinutes));
-  if (raw.duplicates === "notify" || raw.duplicates === "off") next.duplicates = raw.duplicates;
-  if (raw.newTab === "mantra" || raw.newTab === "zen") next.newTab = raw.newTab;
-  if (raw.chains && typeof raw.chains === "object" && !Array.isArray(raw.chains)) {
-    for (const [name, value] of Object.entries(raw.chains)) {
-      const chain = /^[\w-]{1,40}$/.test(name) ? cleanChain(value) : null;
-      if (chain) next.chains[name] = chain;
-    }
-  }
-  if (raw.quickmarks && typeof raw.quickmarks === "object" && !Array.isArray(raw.quickmarks)) {
-    for (const [key, value] of Object.entries(raw.quickmarks)) {
-      const mark = quickmarkKeyOk(key) ? cleanQuickmark(value) : null;
-      if (mark) next.quickmarks[key] = mark;
-    }
-  }
-  if (Array.isArray(raw.rules)) next.rules = raw.rules.slice(0, MAX_RULES).map(cleanRule).filter(Boolean);
+    return true;
+  });
+  entries("vimKeys", (sequence, id) => {
+    if (!sequence || splitSequence(sequence).join("") !== sequence || (id !== null && typeof id !== "string")) return false;
+    next.vimKeys[sequence] = id;
+    return true;
+  });
+  entries("chains", (name, value) => {
+    const chain = /^[\w-]{1,40}$/.test(name) ? cleanChain(value) : null;
+    if (chain) next.chains[name] = chain;
+    return !!chain;
+  });
+  entries("quickmarks", (key, value) => {
+    const mark = quickmarkKeyOk(key) ? cleanQuickmark(value) : null;
+    if (mark) next.quickmarks[key] = mark;
+    return !!mark;
+  });
+  list("rules", value => {
+    const rule = cleanRule(value);
+    if (rule && next.rules.length < MAX_RULES) next.rules.push(rule);
+    return !!rule;
+  });
   return next;
 }
 
@@ -258,17 +311,72 @@ function share() {
   Services.ppmm.sharedData.flush();
 }
 
+let config = clean(null);
+let hasLoaded = false; // the settings came from a good (or missing) file
+let unusable = false; // the file has a typo or can't be read right now
+let mistakes = []; // values in the file that can't be used
+let commandMistakes = []; // the same for commands, found by the window
+
+// Where JSON.parse stopped, as " near line 4: expected …".
+function place(error) {
+  const text = error instanceof SyntaxError ? error.message : "";
+  const found = /^(?:JSON\.parse: )?(.*?) at line (\d+) column \d+/.exec(text);
+  return found ? ` near line ${found[2]}: ${found[1]}` : text && `: ${text}`;
+}
+
+const OPEN = { id: "mantra.openConfig", label: `Open ${FILE_NAME}` };
+
+function showMistakes() {
+  const all = [...mistakes, ...commandMistakes];
+  Health.setProblem("config", all.length ? `${FILE_NAME}: ${all[0]}${all.length > 1 ? ` (and ${all.length - 1} more)` : ""}.` : null, OPEN);
+}
+
+// Reads the file. Returns true when it could be used, also when there is
+// none or some of its values were wrong.
 export async function loadConfig() {
-  let raw = null;
-  try {
-    raw = await IOUtils.readJSON(filePath());
-  } catch (error) {
-    if (error?.name !== "NotFoundError") console.error("[mantra] can't read config", filePath(), error);
+  const found = await readFile(filePath());
+  let raw = found.value;
+  if (found.status === "damaged" || found.status === "unreadable") {
+    unusable = true;
+    Health.logError(`${FILE_NAME} is ${found.status}`, found.error);
+    let source = "keeps your last working settings";
+    if (!hasLoaded) {
+      raw = (await readFile(pathOf(BACKUP_NAME))).value;
+      if (!raw) source = "uses the defaults until it's fixed";
+    }
+    Health.setProblem("config", found.status === "damaged"
+      ? `${FILE_NAME} has a mistake${place(found.error)}. Mantra ${source}.`
+      : `Mantra can't read ${FILE_NAME}. It ${source}.`, OPEN);
+    if (!hasLoaded) apply(clean(raw));
+    return false;
   }
-  config = clean(raw);
+  hasLoaded = true;
+  unusable = false;
+  mistakes = [];
+  apply(clean(raw, mistakes));
+  // The windows have checked the commands by now, in apply.
+  showMistakes();
+  backUp(found).catch(error => Health.logError("can't write the backup of the config", error));
+  return true;
+}
+
+function apply(next) {
+  config = next;
   share();
   Services.obs.notifyObservers(null, CHANGED_TOPIC);
-  return config;
+}
+
+async function backUp({ status, text }) {
+  const path = pathOf(BACKUP_NAME);
+  if (status === "missing") return IOUtils.remove(path, { ignoreAbsent: true });
+  if ((await readFile(path)).text !== text) await writeFile(path, text);
+}
+
+// Called by a window when it has matched the config with its commands.
+export function setCommandMistakes(list) {
+  if (JSON.stringify(list) === JSON.stringify(commandMistakes)) return;
+  commandMistakes = list;
+  if (hasLoaded && !unusable) showMistakes();
 }
 
 export function ready() {
@@ -298,19 +406,26 @@ export async function setConfigEntry(name, key, value) {
   }, name);
 }
 
-async function editConfig(change, name) {
-  if (!Object.hasOwn(DEFAULTS, name)) return;
-  let raw = {};
-  try {
-    raw = await IOUtils.readJSON(filePath());
-  } catch (error) {
+// One change at a time, so two at once can't undo each other.
+let editing = Promise.resolve();
+
+function editConfig(change, name) {
+  if (!Object.hasOwn(DEFAULTS, name)) return Promise.resolve();
+  const edit = editing.then(() => writeChange(change));
+  editing = edit.catch(() => {});
+  return edit;
+}
+
+async function writeChange(change) {
+  const found = await readFile(filePath());
+  if (found.status === "damaged" || found.status === "unreadable") {
     // A file with a mistake in it is left alone, so nothing in it is lost.
-    if (error?.name !== "NotFoundError") {
-      throw Object.assign(new Error(`Fix ${FILE_NAME} first: it isn't valid JSON`), { toast: true });
-    }
+    throw Object.assign(new Error(found.status === "damaged"
+      ? `Fix ${FILE_NAME} first: it has a mistake${place(found.error)}`
+      : `Can't read ${FILE_NAME}, so the setting isn't saved`), { toast: true });
   }
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) raw = {};
+  const raw = found.value ?? {};
   change(raw);
-  await IOUtils.writeUTF8(filePath(), JSON.stringify(raw, null, 2) + "\n", { tmpPath: filePath() + ".tmp" });
+  await writeFile(filePath(), JSON.stringify(raw, null, 2) + "\n");
   await loadConfig();
 }

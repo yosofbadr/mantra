@@ -20,6 +20,7 @@ import * as Browse from "../browse.sys.mjs";
 import * as Undo from "../undo.sys.mjs";
 import * as Tidy from "../tidy.sys.mjs";
 import { DESCRIPTIONS } from "../descriptions.sys.mjs";
+import { logError } from "../health.sys.mjs";
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -92,6 +93,7 @@ class Palette {
   #thumbs = new WeakMap();
   #thumbToken = 0;
   #highlighted = null;
+  #private = false; // a private window: nothing you pick is saved
   #restoreFocus = null;
   #openedAt = 0; // Cmd+Z only undoes changes made after this
   #busy = false; // true while a change may move focus out of the palette
@@ -107,6 +109,7 @@ class Palette {
     this.#win = win;
     this.#doc = win.document;
     this.#host = host;
+    this.#private = Ops.isPrivate(win);
     Usage.load();
     Sources.defaultEngine();
     win.windowUtils.loadSheetUsingURIString(CSS_URL, win.windowUtils.AUTHOR_SHEET);
@@ -221,7 +224,7 @@ class Palette {
     else this.#win.gBrowser.selectedBrowser.focus();
   }
 
-  // Called by mantra.uc.js for every key while the palette is open.
+  // Called by window.js for every key while the palette is open.
   // Returns true if the key was used here.
   handleKey(event) {
     const { key } = event;
@@ -369,7 +372,7 @@ class Palette {
     return false;
   }
 
-  // True while a change made here may move focus. mantra.uc.js then calls
+  // True while a change made here may move focus. window.js then calls
   // takeFocus when focus moves out, and doesn't close the palette.
   get busy() {
     return this.#busy;
@@ -400,7 +403,7 @@ class Palette {
       const label = await Undo.undoLast(this.#win);
       if (label) this.#host.toast(`Undone: ${label}`);
     } catch (error) {
-      console.error("[mantra] undo failed", error);
+      logError("undo failed", error);
       this.#host.toast("Couldn't undo");
     }
     this.#holdFocus();
@@ -911,7 +914,7 @@ class Palette {
     search.pending = Promise.all([Address.search(this.#win, view.query, controller.signal), view.linkLoad]).then(([rows]) => {
       search.rows = rows;
     }, error => {
-      console.error("[mantra] address search failed", error);
+      logError("address search failed", error);
     }).then(() => {
       search.pending = null;
       if (this.#view() !== view || view.addressSearch !== search) return;
@@ -1560,7 +1563,7 @@ class Palette {
       try {
         rows = await Sources.searchPlaces(query, ask, query ? 30 : 40, host);
       } catch (error) {
-        console.error("[mantra] history search failed", error);
+        logError("history search failed", error);
       }
       if (token !== this.#placesToken || this.#view() !== view || view.query !== text) return;
       this.#places = { query: text, scope, rows };
@@ -1592,10 +1595,10 @@ class Palette {
 
   #exec(item, action) {
     if (!action) return;
-    if (item.usage) Usage.record(item.usage);
+    if (item.usage && !this.#private) Usage.record(item.usage);
     const report = error => {
-      console.error("[mantra] palette action failed", action.label, error);
-      this.#host.toast(`Couldn't ${action.label.toLowerCase()}`);
+      logError("palette action failed", error, action.label);
+      this.#host.toast(error?.toast ? error.message : `Couldn't ${action.label.toLowerCase()}`);
     };
     const run = () => {
       try {
@@ -1703,7 +1706,8 @@ class Palette {
     if ((item.kind === "hist" || item.kind === "book") && item.row?.visits) {
       out.push(A("Delete from history", () => this.#deleteHistory(item.row.url), { keep: true, danger: true, hint: "⌘⇧⌫" }));
     }
-    if (item.usage) {
+    // A command's name is fine to save from a private window, a page isn't.
+    if (item.usage && (command || !this.#private)) {
       const isFav = this.#favKeys().has(item.usage);
       out.push(A(isFav ? "Remove from favorites" : "Add to favorites", () => this.#toggleFavorite(item), { keep: true }));
       if (Usage.count(item.usage)) {
@@ -1757,7 +1761,7 @@ class Palette {
       await Sources.deleteHistory(url);
       this.#host.toast("Deleted from history");
     } catch (error) {
-      console.error("[mantra] can't delete from history", error);
+      logError("can't delete from history", error);
       this.#host.toast("Couldn't delete from history");
     }
     this.#places = null;
@@ -1849,7 +1853,7 @@ class Palette {
       await write();
       this.#host.toast(done);
     } catch (error) {
-      console.error("[mantra] can't save the config", error);
+      logError("can't save the config", error);
       this.#host.toast(error?.toast ? error.message : "Couldn't save the config");
     }
   }
@@ -1974,7 +1978,7 @@ class Palette {
           await Ops.unloadTabs(win, tabs);
           done(`Unloaded ${many("tab")}`);
         }, { keep: true }));
-        list.push(A(`Stash ${many("tab")}`, () => {
+        if (!this.#private) list.push(A(`Stash ${many("tab")}`, () => {
           const { item } = Tidy.stashAndClose(win, tabs);
           if (!item) return done("Nothing to stash: blank pages aren't saved");
           done(`Stashed ${many("tab", item.tabs.length)} as "${item.name}"`);
@@ -2219,7 +2223,7 @@ class Palette {
       try {
         await view.live.tick();
       } catch (error) {
-        console.error("[mantra] live step failed", error);
+        logError("live step failed", error);
       }
       live.busy = false;
       if (!this.isOpen || this.#view() !== view || this.#actions) return;
@@ -2359,7 +2363,7 @@ class Palette {
     try {
       this.#renderPreview(this.#previewShown() ? item : null);
     } catch (error) {
-      console.error("[mantra] preview failed", item?.key, error);
+      logError("preview failed", error, item?.key);
       this.#el.prev.replaceChildren();
     }
     this.#renderFoot(item);

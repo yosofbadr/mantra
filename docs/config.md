@@ -2,7 +2,14 @@
 
 `⌘. u ,` opens the settings card for the simple values. `j` `k` move, `←` `→` change a value and `⌫` restores the default. Changes are saved at once.
 
-Everything is in one file, `<profile>/chrome/mantra.json`. `⌘. u o` opens it and `⌘. u r` reads it again after you edit it. A missing file means defaults. If the file isn't valid JSON, Mantra leaves it alone and tells you.
+Everything is in one file, `<profile>/chrome/mantra.json`. `⌘. u o` opens it and `⌘. u r` reads it again after you edit it. A missing file means defaults.
+
+If you make a mistake in the file, a notice says what it is:
+
+- **The file isn't valid JSON**, such as after a missing comma. The notice gives the line. Your last working settings stay on, also after a restart, and Mantra doesn't write to the file until you fix it.
+- **One value is wrong**, such as a misspelled setting or a command that doesn't exist. The notice names it. That value is ignored and the rest works.
+
+Names that start with `_` or `$` are ignored, so you can use them for notes.
 
 To find the profile folder, open `about:profiles` in Zen.
 

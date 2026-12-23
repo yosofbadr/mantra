@@ -4,6 +4,8 @@
 // connection. No network code: the only pages loaded are ones you pick, and
 // a web search goes to your default search engine only when you pick it.
 
+import { logError } from "../health.sys.mjs";
+
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
@@ -148,7 +150,7 @@ export async function defaultEngine() {
     const service = searchService();
     engine = (await service.getDefault?.()) ?? service.defaultEngine ?? null;
   } catch (error) {
-    console.error("[mantra] can't read the default search engine", error);
+    logError("can't read the default search engine", error);
   }
   return engine;
 }

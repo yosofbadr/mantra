@@ -1,0 +1,20 @@
+/* Mantra's notice (notice.sys.mjs): same look as the settings card. */
+
+#mantra-notice {
+  position: fixed; right: 16px; bottom: 16px; z-index: 2147482500; color-scheme: light dark;
+  width: min(340px, calc(100vw - 32px)); box-sizing: border-box; padding: 11px 13px;
+  font: 12.5px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  color: light-dark(#18181c, #ededf2);
+  background: light-dark(rgba(248, 248, 250, .95), rgba(28, 28, 33, .94)); backdrop-filter: blur(30px) saturate(1.4);
+  border: 1px solid light-dark(rgba(0, 0, 0, .1), rgba(255, 255, 255, .1)); border-radius: 12px;
+  box-shadow: 0 0 0 .5px rgba(0, 0, 0, .3), 0 16px 40px rgba(0, 0, 0, .35);
+}
+#mantra-notice[hidden] { display: none !important; }
+#mantra-notice .mantra-notice-text { overflow-wrap: anywhere; }
+#mantra-notice .mantra-notice-buttons { display: flex; justify-content: flex-end; gap: 6px; margin-top: 9px; }
+#mantra-notice button {
+  appearance: none; margin: 0; padding: 4px 10px; min-height: 0; border: 0; border-radius: 6px; font: inherit; font-weight: 500; color: inherit;
+  background: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .1));
+}
+#mantra-notice button:hover { background: light-dark(rgba(0, 0, 0, .1), rgba(255, 255, 255, .16)); }
+#mantra-notice button:focus-visible { outline: 2px solid var(--zen-primary-color, AccentColor); outline-offset: 1px; }

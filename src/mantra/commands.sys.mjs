@@ -14,6 +14,7 @@ import * as Page from "./page.sys.mjs";
 import * as Automation from "./automation.sys.mjs";
 import * as Config from "./config.sys.mjs";
 import * as Tasks from "./tasks.sys.mjs";
+import { logError, current as currentNotice } from "./health.sys.mjs";
 
 // Split resize step, in percent of the parent pane.
 const RESIZE_STEP = 5;
@@ -36,6 +37,13 @@ export const GROUPS = Object.freeze({
   z: "Folders",
   Tab: "Workspaces",
 });
+
+// Commands that save something about your tabs to a file. A private window
+// doesn't offer them.
+export const SAVES_TABS = new Set([
+  "tidy.stashTab", "tidy.stashAll", "session.save", "session.snapshotNow", "harpoon.add", "mark.set",
+  "quickmark.add", "quickmark.addProject", "rule.workspace", "rule.container",
+]);
 
 // Chord (keys after the leader, space separated) -> command id.
 export const DEFAULT_KEYS = Object.freeze({
@@ -289,7 +297,7 @@ function plural(n, word) {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
-// helpers comes from mantra.uc.js: toggleSidebar, openZenCommands,
+// helpers comes from window.js: toggleSidebar, openZenCommands,
 // openPalette, repeat, toggleVim, toggleTheme, openConfig, reloadConfig,
 // toast, keysFor and ui (pick, ask, confirm steps in the palette).
 export function buildCommands(win, helpers) {
@@ -536,7 +544,7 @@ export function buildCommands(win, helpers) {
       { label: open ? "Go to tab" : "Open page again", hint: "↵", run: () => Move.harpoonGo(win, n) },
       { label: "Move up", keep: true, run: () => Move.harpoonMove(win, n, -1) },
       { label: "Move down", keep: true, run: () => Move.harpoonMove(win, n, 1) },
-      { label: "Put this tab here instead", keep: true, run: () => Move.harpoonSet(win, n, listTab()) },
+      ...(Ops.isPrivate(win) ? [] : [{ label: "Put this tab here instead", keep: true, run: () => Move.harpoonSet(win, n, listTab()) }]),
       { label: "Remove from Harpoon", keep: true, danger: true, run: () => Move.harpoonRemove(win, n) },
     ];
     const keys = helpers.keysFor(`harpoon.${n}`);
@@ -609,7 +617,7 @@ export function buildCommands(win, helpers) {
       unload: { label: `Unload ${plural(loaded, "loaded tab")}`, run: () => unloaded(tabs()) },
       stash: { label: `Stash ${plural(n, "tab")}…`, flow: true, run: () => confirmTabs({ crumb: `Not used for ${age.label}`, verb: "Stash", tabs: tabs(), run: t => stashTabs(t, `Not used for ${age.label}`) }) },
     };
-    const order = [first, ...["close", "unload", "stash"].filter(k => k !== first)];
+    const order = [first, ...["close", "unload", "stash"].filter(k => k !== first && !(k === "stash" && Ops.isPrivate(win)))];
     return {
       key: `age:${age.label}`,
       title: `Not used for ${age.label}`,
@@ -624,7 +632,7 @@ export function buildCommands(win, helpers) {
     const here = tabs.filter(t => t.getAttribute("zen-workspace-id") === activeWs() && !t.group);
     const actions = [
       { label: `Close ${plural(tabs.length, "tab")}…`, hint: "↵", flow: true, run: () => confirmTabs({ crumb: site, verb: "Close", tabs, run: t => closed(closeTabs(t)) }) },
-      { label: `Stash ${plural(tabs.length, "tab")}`, run: () => stashTabs(tabs, site) },
+      ...(Ops.isPrivate(win) ? [] : [{ label: `Stash ${plural(tabs.length, "tab")}`, run: () => stashTabs(tabs, site) }]),
       { label: "Show tabs…", flow: true, run: () => ui.pick({ crumb: site, placeholder: "Pick a tab…", items: () => tabRows(Tidy.siteGroups(win).find(g => g.site === site)?.tabs ?? [], "Switch to tab") }) },
     ];
     if (foldersOn() && here.length > 1) {
@@ -1163,7 +1171,7 @@ export function buildCommands(win, helpers) {
           row("tidy.stashes", "Stashed tabs", plural(Tidy.stashes().length, "list"), "▤"),
           row("session.list", "Sessions", plural(Tidy.sessions().length, "saved session"), "◫"),
           row("session.snapshots", "Snapshots", plural(Tidy.snapshots().length, "snapshot"), "⟲"),
-        ];
+        ].filter(r => r.key !== "tidy:tidy.stashAll" || !Ops.isPrivate(win));
       },
     }), { flow: true }),
     C("tidy.old", "Close tabs you haven't used…", "Tidy", () => ui.pick({
@@ -1458,6 +1466,8 @@ export function buildCommands(win, helpers) {
     C("mantra.theme", "Switch menu theme (clean, terminal)", "View", () => helpers.toggleTheme()),
     C("mantra.openConfig", "Open Mantra config file", "View", () => helpers.openConfig()),
     C("mantra.reloadConfig", "Reload Mantra config", "View", () => helpers.reloadConfig()),
+    C("mantra.copyDiagnostics", "Copy diagnostics", "View", () => helpers.copyDiagnostics(), { keywords: "report a problem bug debug version error log" }),
+    C("mantra.dismissNotice", "Dismiss notice", "View", () => helpers.dismissNotice(), { when: () => !!currentNotice() }),
 
     D("copy.url", "Copy URL", "Copy", "cmd_zenCopyCurrentURL"),
     D("copy.markdown", "Copy as Markdown link", "Copy", "cmd_zenCopyCurrentURLMarkdown"),
@@ -1775,7 +1785,7 @@ export function autoKeys(config) {
 // Search engines installed in Firefox, as "s <letter>" chords. The letter is
 // the engine's alias without "@", or the first free letter of its name.
 // "s s" searches the site you are on. search: { withEngine(engine),
-// thisSite() } from mantra.uc.js, which open the palette's site search.
+// thisSite() } from window.js, which open the palette's site search.
 // Newer Firefox builds dropped Services.search in favour of this module.
 function searchService() {
   try {
@@ -1790,7 +1800,7 @@ export async function engineCommands(win, search) {
   try {
     engines = await searchService().getVisibleEngines();
   } catch (error) {
-    console.error("[mantra] can't list search engines", error);
+    logError("can't list search engines", error);
     return [];
   }
   const used = new Set(["s"]);

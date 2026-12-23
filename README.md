@@ -50,7 +50,7 @@ This way never updates itself.
 
 ### Remove it
 
-Remove Mantra in Sine's list of mods and restart Zen. Your settings and saved tabs stay in the profile's `chrome` folder, in `mantra.json`, `mantra-state.json` and `mantra-usage.json`. Delete those files to remove them too.
+Remove Mantra in Sine's list of mods and restart Zen. Your settings and saved tabs stay in the profile's `chrome` folder, in `mantra.json`, `mantra-state.json`, `mantra-usage.json` and their backups. Delete the files that start with `mantra` to remove them too.
 
 ## First steps
 
@@ -60,6 +60,12 @@ Remove Mantra in Sine's list of mods and restart Zen. Your settings and saved ta
 4. Press `⌘. u ,` for settings: the shortcuts, the theme, vim keys and what the palette searches.
 
 If you'd rather keep Zen's own address bar for `⌘T` and `⌘L`, change **Address shortcuts** in the settings.
+
+## If something goes wrong
+
+A notice at the bottom right tells you when `mantra.json` has a mistake, when a saved file was damaged, or when part of Mantra didn't start, for example after a Zen update. The parts that did start keep working.
+
+To report a problem, press `⌘K`, run **Copy diagnostics** and paste the text into a [bug report](https://github.com/yosofbadr/mantra/issues/new/choose).
 
 ## Documentation
 
@@ -77,7 +83,10 @@ Mantra has no network code: no telemetry, no update checks, no remote config. CI
 - Search suggestions come from your own history and bookmarks. What you type isn't sent anywhere until you press Enter.
 - Site icons come from the browser's local store.
 - It reads the clipboard only when you run a quicklink that contains `{clipboard}`.
-- Everything it saves is in the three files listed under [Remove it](#remove-it). Sessions, stashes and snapshots in `mantra-state.json` include the addresses and titles of your tabs.
+- Everything it saves is in the files listed under [Remove it](#remove-it). Sessions, stashes and snapshots in `mantra-state.json` include the addresses and titles of your tabs.
+
+- From a private window it saves no tabs and doesn't count what you pick. Settings you change there are saved.
+- **Copy diagnostics** copies text for a bug report. It has versions, changed settings and recent errors, and leaves out addresses, tab titles and file paths. Nothing is sent.
 
 Sine has its own update checks, which are not part of Mantra.
 

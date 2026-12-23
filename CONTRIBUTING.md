@@ -51,7 +51,7 @@ Sine compares `updatedAt` in `theme.json` on `main` with the installed copy, and
 
 1. Run `tools/check.sh` and every browser test.
 2. Run `python3 tools/check_install.py "<a profile that has Sine>"`. It installs Mantra both ways into throwaway profiles with Sine's real code. It only reads the profile you name.
-3. In `theme.json`, set `version` and `updatedAt`. Add the version to `CHANGELOG.md`.
+3. In `theme.json`, set `version` and `updatedAt`. Set the same version in `src/mantra/health.sys.mjs`, and the Zen version you tested with. Add the version to `CHANGELOG.md`.
 4. Merge to `main`, then tag it: `git tag v0.2.0 && git push --tags`.
 
 `updatedAt` is a date without a time, so a second release on the same day doesn't reach anyone who already has the first.

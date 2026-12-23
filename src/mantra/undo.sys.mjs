@@ -5,6 +5,7 @@
 // No network code.
 
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
+import { logError } from "./health.sys.mjs";
 
 const MAX = 20;
 const stacks = new WeakMap();
@@ -88,7 +89,7 @@ export function beforeClose(win, tabs) {
     try {
       if (zw && targetWs && zw.activeWorkspace !== targetWs) await zw.changeWorkspaceWithID(targetWs);
     } catch (error) {
-      console.error("[mantra] undo: can't go back to the workspace", error);
+      logError("undo: can't go back to the workspace", error);
     }
     if (live(target)) win.gBrowser.selectedTab = target;
     const swap = tab => reopened.get(tab) ?? tab;
@@ -223,7 +224,7 @@ function restore(win, items, made) {
       else if (below) gBrowser.moveTabBefore(tab, below);
       else if (first && first._tPos < tab._tPos) gBrowser.moveTabBefore(tab, first);
     } catch (error) {
-      console.error("[mantra] undo: can't move tab back", error);
+      logError("undo: can't move tab back", error);
     }
   }
 

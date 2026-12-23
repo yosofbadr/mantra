@@ -14,4 +14,7 @@ First public version.
 - Lists of links, headings, media and tasks
 - Chains, quickmarks and URL rules
 - Undo for tab changes
+- Backups of settings and saved tabs, and a notice when a file is damaged or has a mistake
+- Nothing saved from private windows
+- **Copy diagnostics** for bug reports
 - Optional vim layer: Space as leader, scrolling, link hints, visual mode

@@ -245,6 +245,8 @@ export const DESCRIPTIONS = {
   "mantra.theme": "Switches Mantra's menus between the clean and terminal looks and saves the choice.",
   "mantra.openConfig": "Opens mantra.json in your default editor, creating it with the defaults if missing.",
   "mantra.reloadConfig": "Reads mantra.json again so changed keys and settings apply without a restart.",
+  "mantra.copyDiagnostics": "Copies versions, changed settings and recent errors for a bug report, without addresses or tab titles.",
+  "mantra.dismissNotice": "Closes the notice at the bottom right of the window.",
 
   // Copy
   "copy.url": "Copies the address of this page to the clipboard.",

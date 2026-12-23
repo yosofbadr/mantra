@@ -9,19 +9,14 @@ body:
       description: What you pressed, what you expected and what you got. Remove private tab titles and addresses from screenshots.
     validations:
       required: true
-  - type: input
-    id: versions
+  - type: textarea
+    id: diagnostics
     attributes:
-      label: Versions
-      placeholder: Mantra 0.1.0, Zen 1.27.1b, Sine 2.3.3, macOS 27
+      label: Diagnostics
+      description: Press ⌘K, run "Copy diagnostics" and paste it here. It has versions, changed settings and recent errors, but no addresses or tab titles. If Mantra didn't start, use the button in the notice, or write your Mantra, Zen, Sine and macOS versions.
+      render: text
     validations:
       required: true
-  - type: textarea
-    id: errors
-    attributes:
-      label: Errors
-      description: Open the Browser Console (⌘⇧J) and copy any lines with "mantra" in them.
-      render: text
   - type: checkboxes
     id: alone
     attributes:

@@ -949,8 +949,13 @@ export class BrowseMode {
         this.#host.toast("Marks are for tabs");
         return;
       }
-      Move.setMark(key, this.#at);
-      this.#host.toast(`Marked ${key}`);
+      try {
+        Move.setMark(key, this.#at);
+        this.#host.toast(`Marked ${key}`);
+      } catch (error) {
+        if (!error?.toast) throw error;
+        this.#host.toast(error.message);
+      }
       return;
     }
     const slot = Move.marks()[key];

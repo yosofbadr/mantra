@@ -4,6 +4,18 @@
 // tab" brings back a whole batch. No network code.
 
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
+import { logError } from "./health.sys.mjs";
+
+// Section: private windows
+
+export function isPrivate(win) {
+  return win.docShell.QueryInterface(Ci.nsILoadContext).usePrivateBrowsing;
+}
+
+// Call before saving anything about a window's tabs to a file.
+export function refusePrivate(win) {
+  if (isPrivate(win)) throw Object.assign(new Error("Mantra saves nothing from a private window"), { toast: true });
+}
 
 // Section: tabs
 
@@ -272,7 +284,7 @@ export function fixTabSections(win) {
       zen.moveTabsToWorkspace(tabs, id);
       count += tabs.length;
     } catch (error) {
-      console.error("[mantra] can't move tabs out of the pinned section", error);
+      logError("can't move tabs out of the pinned section", error);
     }
   }
   if (count) win.gBrowser.tabContainer._invalidateCachedTabs?.();

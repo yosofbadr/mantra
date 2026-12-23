@@ -2,36 +2,21 @@
 //   <profile>/chrome/mantra-usage.json
 // { "<key>": [timesPicked, lastPickedMs] }. Keys are "cmd:<id>",
 // "tab:<url>", "url:<url>" and "ws:<id>". Nothing leaves the computer.
-// Writes are batched: at most one every 2 seconds.
+// Picks in a private window aren't counted (palette.sys.mjs).
 
-import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
+import { SavedFile } from "../files.sys.mjs";
 
-const FILE_NAME = "mantra-usage.json";
 const MAX_ENTRIES = 500;
-const WRITE_DELAY_MS = 2000;
 const DAY_MS = 86400000;
 
-let data = {};
-let loading = null;
-let timer = 0;
-
-function filePath() {
-  return PathUtils.join(PathUtils.profileDir, "chrome", FILE_NAME);
-}
+const file = new SavedFile({ name: "mantra-usage", what: "palette ranking", delay: 2000 });
 
 export function load() {
-  loading ??= IOUtils.readJSON(filePath())
-    .then(value => {
-      if (value && typeof value === "object" && !Array.isArray(value)) data = { ...value, ...data };
-    })
-    .catch(error => {
-      if (error?.name !== "NotFoundError") console.error("[mantra] can't read usage file", error);
-    });
-  return loading;
+  return file.load();
 }
 
 function entry(key) {
-  const value = data[key];
+  const value = file.data[key];
   return Array.isArray(value) && Number.isFinite(value[0]) && Number.isFinite(value[1]) ? value : null;
 }
 
@@ -50,35 +35,29 @@ export function bonus(key) {
 
 export function record(key) {
   if (!key) return;
-  data[key] = [count(key) + 1, Date.now()];
-  clearTimeout(timer);
-  timer = setTimeout(save, WRITE_DELAY_MS);
+  file.data[key] = [count(key) + 1, Date.now()];
+  trim();
+  file.changed();
 }
 
-async function save() {
-  const keys = Object.keys(data);
-  if (keys.length > MAX_ENTRIES) {
-    keys.sort((a, b) => data[a][1] - data[b][1]);
-    for (const key of keys.slice(0, keys.length - MAX_ENTRIES)) delete data[key];
-  }
-  try {
-    await IOUtils.writeUTF8(filePath(), JSON.stringify(data), { tmpPath: filePath() + ".tmp" });
-  } catch (error) {
-    console.error("[mantra] can't write usage file", error);
-  }
+// Drops the entries picked longest ago.
+function trim() {
+  const keys = Object.keys(file.data);
+  if (keys.length <= MAX_ENTRIES) return;
+  const last = key => entry(key)?.[1] ?? 0;
+  keys.sort((a, b) => last(a) - last(b));
+  for (const key of keys.slice(0, keys.length - MAX_ENTRIES)) delete file.data[key];
 }
 
 // Forgets one row's picks, so it ranks like a new row.
 export function forget(key) {
-  if (!(key in data)) return;
-  delete data[key];
-  clearTimeout(timer);
-  timer = setTimeout(save, WRITE_DELAY_MS);
+  if (!Object.hasOwn(file.data, key)) return;
+  delete file.data[key];
+  file.changed();
 }
 
 // Forgets every pick.
 export function clear() {
-  data = {};
-  clearTimeout(timer);
-  timer = setTimeout(save, WRITE_DELAY_MS);
+  file.data = {};
+  file.changed();
 }

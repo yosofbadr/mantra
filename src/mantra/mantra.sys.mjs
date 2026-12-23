@@ -2,6 +2,7 @@
 // It registers the window actor and loads the config file. No network code.
 
 import { ready } from "./config.sys.mjs";
+import { partFailed } from "./health.sys.mjs";
 
 const ACTOR = "Mantra";
 const SIDE_PREF = "zen.tabs.vertical.right-side";
@@ -38,7 +39,7 @@ try {
   Services.prefs.addObserver(SIDE_PREF, shareSidebarSide);
 } catch (error) {
   // Already registered, for example after Sine reloads the module.
-  if (error?.name !== "NotSupportedError") console.error("[mantra] registerWindowActor failed", error);
+  if (error?.name !== "NotSupportedError") partFailed("keys in web pages", error);
 }
 
 ready();

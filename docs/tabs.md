@@ -71,6 +71,10 @@ Mantra also repairs the pinned section. Zen sometimes leaves a normal tab among 
 - **Sessions.** `⌘. q s` saves a workspace's tabs under a name. `⌘. q l` restores one as a new workspace or into this one.
 - **Snapshots** save every workspace every 30 minutes, and keep the last 10. `⌘. q S` restores one workspace or all of them.
 
+These are kept in `mantra-state.json`, with a copy in `mantra-state.backup.json`. If the first file gets damaged, Mantra puts your tabs back from the copy, keeps the damaged file and tells you.
+
+In a private window you can't stash tabs, save sessions, or add marks, Harpoon tabs and quickmarks, because that would write private tabs to a file. Snapshots skip private windows.
+
 Restored tabs stay unloaded until you select them. Only web, file, `about:`, data, view-source and extension addresses are saved.
 
 ## Page lists

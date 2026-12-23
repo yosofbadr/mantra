@@ -4,6 +4,7 @@
 // opens it. No network code.
 
 import * as Config from "./config.sys.mjs";
+import { logError } from "./health.sys.mjs";
 
 const CSS_URL = new URL("settings.css", import.meta.url).href;
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -67,6 +68,8 @@ const ROWS = [
   { section: "More" },
   { action: "openConfig", label: "Edit mantra.json", value: "Open",
     about: "Chords, aliases, chains, quickmarks and rules are set in the file." },
+  { action: "copyDiagnostics", label: "Diagnostics", value: "Copy",
+    about: "Versions, changed settings and recent errors, for a bug report. No addresses or tab titles." },
 ];
 
 // "Cmd+Shift+K" from a key event, or null for a modifier on its own.
@@ -92,7 +95,7 @@ export class Settings {
   #recording = false;
   #busy = false;
 
-  // host: { theme(), pretty(text), toast(text), openConfig() }
+  // host: { theme(), pretty(text), toast(text), openConfig(), copyDiagnostics() }
   constructor(win, host) {
     this.#win = win;
     this.#doc = win.document;
@@ -338,7 +341,7 @@ export class Settings {
       else await Config.setConfigValue(name, value);
     } catch (error) {
       this.#host.toast(error?.toast ? error.message : "Can't save the setting");
-      if (!error?.toast) console.error("[mantra] can't save setting", name, error);
+      if (!error?.toast) logError("can't save a setting", error, name);
     } finally {
       this.#busy = false;
     }

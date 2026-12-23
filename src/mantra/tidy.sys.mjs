@@ -11,6 +11,7 @@ import * as Store from "./store.sys.mjs";
 import * as Ops from "./ops.sys.mjs";
 import * as Sources from "./palette/sources.sys.mjs";
 import * as Undo from "./undo.sys.mjs";
+import { logError } from "./health.sys.mjs";
 import { setInterval, clearInterval } from "resource://gre/modules/Timer.sys.mjs";
 
 const SAFE_URL = /^(https?|file|about|data|view-source|moz-extension):/i;
@@ -189,6 +190,7 @@ export function stashes() {
 // Saves the tabs as a new list, newest first. The caller closes them.
 // Returns the list, or null when no tab can be saved.
 export function stash(name, tabs) {
+  if (tabs.length) Ops.refusePrivate(tabs[0].ownerDocument.defaultView);
   const entries = savedTabs(tabs);
   if (!entries.length) return null;
   const item = { id: newId(), name, created: Date.now(), tabs: entries };
@@ -248,6 +250,7 @@ function workspaceInfo(win, wsId) {
 
 // Saves the tabs of a workspace. A session with the same name is replaced.
 export function saveSession(win, name, wsId) {
+  Ops.refusePrivate(win);
   const ws = workspaceInfo(win, wsId);
   const entries = savedTabs(Ops.tabsInWorkspace(win, wsId));
   if (!entries.length) return null;
@@ -296,6 +299,7 @@ function snapshotOf(win) {
 // Saves every workspace, unless nothing changed since the last snapshot.
 // keep: how many snapshots to keep. Returns true when it saved one.
 export function takeSnapshot(win, keep) {
+  Ops.refusePrivate(win);
   const workspaces = snapshotOf(win);
   if (!workspaces.length || keep <= 0) return false;
   const all = snapshots();
@@ -308,12 +312,25 @@ export function deleteSnapshot(id) {
   Store.set("snapshots", snapshots().filter(s => s.id !== id));
 }
 
+// The timer's step: the window used last, leaving out private ones. Returns
+// true when it saved a snapshot.
+export function autoSnapshot(keep) {
+  try {
+    const { BrowserWindowTracker } = ChromeUtils.importESModule("resource:///modules/BrowserWindowTracker.sys.mjs");
+    const win = BrowserWindowTracker.orderedWindows.find(w => !w.closed && w.toolbar.visible && !Ops.isPrivate(w));
+    return !!win && takeSnapshot(win, keep);
+  } catch (error) {
+    logError("snapshot failed", error);
+    return false;
+  }
+}
+
 let snapshotTimer = null;
 let snapshotMinutes = 0;
 let snapshotKeep = 0;
 
 // Starts, changes or stops the snapshot timer. Called by every window with
-// the config; only one timer runs. It snapshots the most recent window.
+// the config; only one timer runs.
 export function scheduleSnapshots({ minutes, keep }) {
   snapshotKeep = keep;
   const on = minutes > 0 && keep > 0;
@@ -322,13 +339,5 @@ export function scheduleSnapshots({ minutes, keep }) {
   snapshotTimer = null;
   snapshotMinutes = minutes;
   if (!on) return;
-  snapshotTimer = setInterval(() => {
-    const win = Services.wm.getMostRecentWindow("navigator:browser");
-    if (!win || win.closed || win.document.documentElement.hasAttribute("privatebrowsingmode")) return;
-    try {
-      takeSnapshot(win, snapshotKeep);
-    } catch (error) {
-      console.error("[mantra] snapshot failed", error);
-    }
-  }, minutes * MINUTE);
+  snapshotTimer = setInterval(() => autoSnapshot(snapshotKeep), minutes * MINUTE);
 }

@@ -9,6 +9,7 @@
 // goes to the network: detection reads only the local history database.
 
 import { match } from "./fuzzy.sys.mjs";
+import { logError } from "../health.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -87,7 +88,7 @@ export function detect() {
       return changed;
     })
     .catch(error => {
-      console.error("[mantra] app detection failed", error);
+      logError("app detection failed", error);
       return false;
     })
     .finally(() => (running = null));
