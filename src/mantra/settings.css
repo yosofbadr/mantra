@@ -1,6 +1,6 @@
 /* Mantra settings card (settings.sys.mjs). Same look as the cheat sheet. */
 
-#zl-settings {
+#mantra-settings {
   position: fixed; inset: 0; z-index: 2147482600; color-scheme: light dark;
   --zs-acc: var(--zen-primary-color, #8aadf4);
   --zs-acc-read: light-dark(color-mix(in oklab, var(--zs-acc) 75%, #000), color-mix(in oklab, var(--zs-acc) 40%, #fff));
@@ -11,10 +11,10 @@
   --zs-cur: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .08));
   font: 13px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 }
-#zl-settings[hidden] { display: none !important; }
-#zl-settings .zs-back { position: absolute; inset: 0; background: rgba(6, 6, 10, .22); }
+#mantra-settings[hidden] { display: none !important; }
+#mantra-settings .zs-back { position: absolute; inset: 0; background: rgba(6, 6, 10, .22); }
 /* Centred on the whole window, sidebar included. */
-#zl-settings .zs-card {
+#mantra-settings .zs-card {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: min(560px, calc(100vw - 48px)); max-height: min(720px, calc(100vh - 64px));
   display: flex; flex-direction: column; overflow: hidden; color: var(--zs-text); outline: none;
@@ -24,40 +24,40 @@
   box-shadow: 0 0 0 .5px rgba(0, 0, 0, .45), 0 24px 70px rgba(0, 0, 0, .5);
   user-select: none; -moz-user-select: none; cursor: default;
 }
-#zl-settings .zs-head { display: flex; align-items: center; justify-content: space-between; height: 48px;
+#mantra-settings .zs-head { display: flex; align-items: center; justify-content: space-between; height: 48px;
   padding: 0 18px; flex: none; border-bottom: 1px solid var(--zs-line); }
-#zl-settings .zs-title { font-weight: 600; font-size: 14px; }
-#zl-settings .zs-hint { color: var(--zs-faint); font-size: 12px; white-space: pre; }
-#zl-settings .zs-body { overflow: auto; padding: 2px 8px 8px; min-height: 0; }
-#zl-settings .zs-section { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+#mantra-settings .zs-title { font-weight: 600; font-size: 14px; }
+#mantra-settings .zs-hint { color: var(--zs-faint); font-size: 12px; white-space: pre; }
+#mantra-settings .zs-body { overflow: auto; padding: 2px 8px 8px; min-height: 0; }
+#mantra-settings .zs-section { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
   color: var(--zs-faint); padding: 12px 10px 4px; }
-#zl-settings .zs-row { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+#mantra-settings .zs-row { display: flex; align-items: center; justify-content: space-between; gap: 12px;
   height: 32px; padding: 0 10px; border-radius: 7px; }
-#zl-settings .zs-row.cur { background: var(--zs-cur); }
-#zl-settings .zs-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#zl-settings .zs-value { display: flex; align-items: center; gap: 6px; color: var(--zs-dim); white-space: nowrap; }
-#zl-settings .zs-arrow { color: var(--zs-faint); visibility: hidden; }
-#zl-settings .zs-row.cur .zs-arrow { visibility: visible; }
-#zl-settings .zs-row.cur .zs-choice { color: var(--zs-text); }
-#zl-settings .zs-rec { color: var(--zs-acc-read); font-weight: 600; }
-#zl-settings .zs-switch { position: relative; width: 28px; height: 16px; border-radius: 8px;
+#mantra-settings .zs-row.cur { background: var(--zs-cur); }
+#mantra-settings .zs-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mantra-settings .zs-value { display: flex; align-items: center; gap: 6px; color: var(--zs-dim); white-space: nowrap; }
+#mantra-settings .zs-arrow { color: var(--zs-faint); visibility: hidden; }
+#mantra-settings .zs-row.cur .zs-arrow { visibility: visible; }
+#mantra-settings .zs-row.cur .zs-choice { color: var(--zs-text); }
+#mantra-settings .zs-rec { color: var(--zs-acc-read); font-weight: 600; }
+#mantra-settings .zs-switch { position: relative; width: 28px; height: 16px; border-radius: 8px;
   background: light-dark(rgba(0, 0, 0, .18), rgba(255, 255, 255, .18)); transition: background .12s; }
-#zl-settings .zs-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+#mantra-settings .zs-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
   border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .12s; }
-#zl-settings .zs-switch.on { background: var(--zs-acc); }
-#zl-settings .zs-switch.on::after { transform: translateX(12px); }
-#zl-settings kbd { font: 600 11.5px/1 -apple-system, system-ui, sans-serif; display: inline-flex;
+#mantra-settings .zs-switch.on { background: light-dark(color-mix(in oklab, var(--zs-acc) 75%, #000), color-mix(in oklab, var(--zs-acc) 55%, #fff)); }
+#mantra-settings .zs-switch.on::after { transform: translateX(12px); }
+#mantra-settings kbd { font: 600 11.5px/1 -apple-system, system-ui, sans-serif; display: inline-flex;
   align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px;
   box-sizing: border-box; border-radius: 5px; color: light-dark(#33333a, #e4e4ea);
   background: light-dark(rgba(0, 0, 0, .05), rgba(255, 255, 255, .08));
   border: 1px solid light-dark(rgba(0, 0, 0, .12), rgba(255, 255, 255, .12)); border-bottom-width: 2px; }
-#zl-settings .zs-foot { flex: none; min-height: 52px; padding: 10px 18px; box-sizing: border-box;
+#mantra-settings .zs-foot { flex: none; min-height: 52px; padding: 10px 18px; box-sizing: border-box;
   border-top: 1px solid var(--zs-line); color: var(--zs-dim); font-size: 12px; }
-#zl-settings .zs-default { color: var(--zs-faint); margin-top: 2px; }
+#mantra-settings .zs-default { color: var(--zs-faint); margin-top: 2px; }
 
-#zl-settings.zl-terminal { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
-#zl-settings.zl-terminal .zs-card { border-radius: 8px; }
-#zl-settings.zl-terminal .zs-switch { border-radius: 3px; }
-#zl-settings.zl-terminal .zs-switch::after { border-radius: 2px; }
-#zl-settings.zl-terminal kbd { font-family: inherit; background: none; border: 0; padding: 0 2px; min-width: 0;
+#mantra-settings.mantra-terminal { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
+#mantra-settings.mantra-terminal .zs-card { border-radius: 8px; }
+#mantra-settings.mantra-terminal .zs-switch { border-radius: 3px; }
+#mantra-settings.mantra-terminal .zs-switch::after { border-radius: 2px; }
+#mantra-settings.mantra-terminal kbd { font-family: inherit; background: none; border: 0; padding: 0 2px; min-width: 0;
   color: light-dark(#b15c00, #ff9e64); }

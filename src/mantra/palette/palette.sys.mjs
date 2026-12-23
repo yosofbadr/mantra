@@ -23,7 +23,7 @@ import { DESCRIPTIONS } from "../descriptions.sys.mjs";
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const HTML = "http://www.w3.org/1999/xhtml";
-const CSS_URL = "chrome://sine/content/mantra/palette/palette.css";
+const CSS_URL = new URL("palette.css", import.meta.url).href;
 const SCOPES = {
   "@": { name: "Tabs", placeholder: "Search open tabs in every workspace…" },
   ">": { name: "Commands", placeholder: "Search commands…" },
@@ -94,7 +94,8 @@ class Palette {
   #highlighted = null;
   #restoreFocus = null;
   #openedAt = 0; // Cmd+Z only undoes changes made after this
-  #busy = false; // undoing: reopened tabs take focus, keep the palette open
+  #busy = false; // true while a change may move focus out of the palette
+  #busyTimer = null;
   #favCache = null; // { src, set }: favorite keys, rebuilt when the config changes
   #quick = null; // { text, resolved }: what a Quick Split query names
   #quickTimer = 0;
@@ -143,7 +144,7 @@ class Palette {
     if (!first && scope === "@") this.#views[0].key = `tab:${this.#tabId(this.#win.gBrowser.selectedTab)}`;
     this.#actions = null;
     this.#places = null;
-    this.#el.root.className = `zl-${this.#host.theme()}`;
+    this.#el.root.className = `mantra-${this.#host.theme()}`;
     this.#el.root.hidden = false;
     this.#el.input.value = this.#view().query;
     this.#render();
@@ -368,13 +369,32 @@ class Palette {
     return false;
   }
 
-  // True while an undo runs. mantra.uc.js then ignores focus moving out.
+  // True while a change made here may move focus. mantra.uc.js then calls
+  // takeFocus when focus moves out, and doesn't close the palette.
   get busy() {
     return this.#busy;
   }
 
+  takeFocus() {
+    if (this.isOpen && !this.contains(this.#doc.commandDispatcher.focusedElement)) this.#el.input.focus();
+  }
+
+  // Keeps the palette open through a change that moves focus. Reopened tabs
+  // load and take focus a moment later, and Zen goes to the address bar when
+  // the last tab in a workspace closes. Both can take over half a second.
+  #holdFocus() {
+    this.#busy = true;
+    clearTimeout(this.#busyTimer);
+    setTimeout(() => this.refresh(), 300);
+    this.#busyTimer = setTimeout(() => {
+      this.#busy = false;
+      this.takeFocus();
+    }, 1000);
+  }
+
   async #undo() {
     if (this.#actions) this.#closeActions();
+    clearTimeout(this.#busyTimer);
     this.#busy = true;
     try {
       const label = await Undo.undoLast(this.#win);
@@ -383,30 +403,11 @@ class Palette {
       console.error("[mantra] undo failed", error);
       this.#host.toast("Couldn't undo");
     }
-    // Reopened tabs load and take focus a moment later.
-    setTimeout(() => {
-      this.#busy = false;
-      if (!this.isOpen) return;
-      this.refresh();
-      this.#el.input.focus();
-    }, 300);
+    this.#holdFocus();
   }
 
   #runKeepOpen(item, action) {
-    if (!action) return;
-    if (action.flow || action.keep) {
-      this.#exec(item, action);
-      return;
-    }
-    // Switching tabs or opening one moves focus out; keep the palette open.
-    this.#busy = true;
-    this.#exec(item, { ...action, keep: true });
-    setTimeout(() => {
-      this.#busy = false;
-      if (!this.isOpen) return;
-      this.refresh();
-      this.#el.input.focus();
-    }, 300);
+    if (action) this.#exec(item, action.flow ? action : { ...action, keep: true });
   }
 
   // Section: views
@@ -1617,6 +1618,7 @@ class Palette {
       return;
     }
     if (action.keep) {
+      this.#holdFocus();
       run();
       this.#actions = null;
       // Let Firefox finish closing or pinning before we list tabs again.
@@ -2042,7 +2044,7 @@ class Palette {
     if (this.#el) return;
     const m = (tag, cls, text) => this.#make(tag, cls, text);
     const root = m("div");
-    root.id = "zl-pal";
+    root.id = "mantra-pal";
     root.hidden = true;
     const back = m("div", "zp-back");
     const box = m("div", "zp-box");
@@ -2150,7 +2152,7 @@ class Palette {
   #render() {
     if (!this.isOpen) return;
     const theme = this.#host.theme();
-    this.#el.root.className = `zl-${theme}`;
+    this.#el.root.className = `mantra-${theme}`;
     this.#computeResults();
     const view = this.#view();
     const el = this.#el;
@@ -2365,9 +2367,9 @@ class Palette {
 
   #setHighlight(tab) {
     if (this.#highlighted === tab) return;
-    this.#highlighted?.removeAttribute("zl-palette-target");
+    this.#highlighted?.removeAttribute("mantra-palette-target");
     this.#highlighted = tab;
-    tab?.setAttribute("zl-palette-target", "true");
+    tab?.setAttribute("mantra-palette-target", "true");
   }
 
   #renderFoot(item) {

@@ -1,10 +1,9 @@
 // Mantra background module. Sine imports this once per browser session.
 // It registers the window actor and loads the config file. No network code.
 
-import { ready } from "chrome://sine/content/mantra/config.sys.mjs";
+import { ready } from "./config.sys.mjs";
 
 const ACTOR = "Mantra";
-const BASE = "chrome://sine/content/mantra/actors/";
 const SIDE_PREF = "zen.tabs.vertical.right-side";
 
 // Pages run in other processes and can't rely on reading browser prefs, so
@@ -16,18 +15,15 @@ function shareSidebarSide() {
 
 try {
   ChromeUtils.registerWindowActor(ACTOR, {
-    parent: { esModuleURI: `${BASE}MantraParent.sys.mjs` },
+    parent: { esModuleURI: new URL("actors/MantraParent.sys.mjs", import.meta.url).href },
     child: {
-      esModuleURI: `${BASE}MantraChild.sys.mjs`,
+      esModuleURI: new URL("actors/MantraChild.sys.mjs", import.meta.url).href,
       events: {
         // Capture listeners on the frame's chrome event handler. They run
         // before any listener on the page, including extension content scripts.
         keydown: { capture: true },
         // The release of a key we took. Some sites (YouTube) act on keyup.
         keyup: { capture: true },
-        // Sent by another extension. Untrusted by design, so the child
-        // checks it against an allowlist and a recent trusted keydown.
-        MantraCommand: { capture: true, wantUntrusted: true },
       },
     },
     allFrames: true,

@@ -12,7 +12,7 @@
 
 import * as Ops from "./ops.sys.mjs";
 
-const CSS_URL = "chrome://sine/content/mantra/arrange.css";
+const CSS_URL = new URL("arrange.css", import.meta.url).href;
 const HTML = "http://www.w3.org/1999/xhtml";
 const COLS = 6;
 const ROWS = 4;
@@ -242,7 +242,7 @@ export class Arrange {
     this.#read(this.#win.gBrowser.selectedTab);
     this.#place();
     this.#el.root.hidden = false;
-    this.#el.root.className = `zl-${this.#host.theme?.() ?? "clean"}`;
+    this.#el.root.className = `mantra-${this.#host.theme?.() ?? "clean"}`;
     this.#render();
     this.#el.root.focus({ preventScroll: true });
     const g = this.#win.gBrowser.tabContainer;
@@ -504,7 +504,7 @@ export class Arrange {
       return node;
     };
     const root = make("div");
-    root.id = "zl-arrange";
+    root.id = "mantra-arrange";
     root.tabIndex = -1;
     root.hidden = true;
     const title = make("div", "za-title");

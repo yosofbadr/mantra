@@ -1,7 +1,7 @@
 // Mantra parent actor. This is the trust boundary. Content processes can
 // only ask for the things below, and only for the tab the user is looking at
 // in the focused window:
-//   Mantra:Run    one of four fixed command names
+//   Mantra:Run    one of two fixed command names
 //   Mantra:Chord  start a chord ("leader", "space", or "space-hold",
 //                    which shows the menu right away)
 //   Mantra:Key    the next key of a chord the browser window has accepted
@@ -15,7 +15,7 @@
 // The browser window can also hand a running chord to this page with
 // continueChord(), when a command switched to this tab while Space is held.
 
-const ALLOWED = new Set(["toggle-sidebar", "commands", "focus-sidebar", "palette"]);
+const ALLOWED = new Set(["focus-sidebar", "palette"]);
 const SOURCES = new Set(["leader", "space", "space-hold"]);
 const MAX_KEY_LENGTH = 20; // Longest named key we care about is "ArrowRight".
 const MAX_TYPED_LENGTH = 24;

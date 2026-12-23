@@ -1,12 +1,13 @@
 // ==UserScript==
-// @name           Zen leader keys (local)
+// @name           Mantra
 // @include        chrome://browser/content/browser.xhtml
 // ==/UserScript==
 
 // Chords for everyone: the leader (default Cmd+.) then letters. Pause and a
 // menu shows the next keys. With the vim layer on, Space is a second leader
 // when you're not typing, Ctrl-h/l move between sidebar browse mode
-// (sidebar.sys.mjs) and the page, and normal-mode keys (keys.sys.mjs) work when nothing in the UI has focus.
+// (sidebar.sys.mjs) and the page, and normal-mode keys (keys.sys.mjs) work
+// when nothing in the UI has focus.
 //
 // Cmd+K (or ␣ ␣, ␣ :, ␣ f f) opens the palette from palette/palette.sys.mjs.
 //
@@ -18,7 +19,9 @@
 (() => {
   if (window.mantra) return;
 
-  const BASE = "chrome://sine/content/mantra/";
+  // The folder this script was loaded from, so Mantra works wherever its
+  // files are inside the mods folder.
+  const BASE = Components.stack.filename.replace(/[^/]*$/, "");
   const Config = ChromeUtils.importESModule(`${BASE}config.sys.mjs`);
   const Registry = ChromeUtils.importESModule(`${BASE}commands.sys.mjs`);
   const PaletteModule = ChromeUtils.importESModule(`${BASE}palette/palette.sys.mjs`);
@@ -872,17 +875,17 @@
   let toastTimer = 0;
 
   const CSS = `
-    #zl-menu, #zl-toast { position: fixed; z-index: 2147483000; color-scheme: light dark; }
-    #zl-menu[hidden], #zl-toast[hidden] { display: none; }
-    #zl-menu { left: 50%; bottom: 24px; transform: translateX(-50%); width: min(820px, calc(100vw - 48px));
+    #mantra-menu, #mantra-toast { position: fixed; z-index: 2147483000; color-scheme: light dark; }
+    #mantra-menu[hidden], #mantra-toast[hidden] { display: none; }
+    #mantra-menu { left: 50%; bottom: 24px; transform: translateX(-50%); width: min(820px, calc(100vw - 48px));
       box-sizing: border-box; user-select: none; -moz-user-select: none; }
-    #zl-menu .zl-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    #zl-menu .zl-entry { display: flex; align-items: center; cursor: pointer; min-width: 0; }
-    #zl-menu .zl-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #zl-menu .zl-head { display: flex; align-items: center; }
-    #zl-menu .zl-hint { margin-inline-start: auto; }
+    #mantra-menu .mantra-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #mantra-menu .mantra-entry { display: flex; align-items: center; cursor: pointer; min-width: 0; }
+    #mantra-menu .mantra-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #mantra-menu .mantra-head { display: flex; align-items: center; }
+    #mantra-menu .mantra-hint { margin-inline-start: auto; }
 
-    #zl-menu.zl-clean, #zl-toast.zl-clean {
+    #mantra-menu.mantra-clean, #mantra-toast.mantra-clean {
       font: 14px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
       background: light-dark(rgba(248, 248, 250, .94), rgba(26, 26, 31, .92));
       backdrop-filter: blur(30px) saturate(1.5);
@@ -890,126 +893,128 @@
       border: 1px solid light-dark(rgba(0, 0, 0, .12), rgba(255, 255, 255, .12));
       border-radius: 14px; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .5), 0 24px 60px rgba(0, 0, 0, .5);
     }
-    #zl-menu.zl-clean { padding: 14px 16px 12px; }
-    #zl-menu.zl-clean .zl-head { gap: 6px; font-weight: 600; margin-bottom: 10px; padding: 0 6px 10px;
+    #mantra-menu.mantra-clean { padding: 14px 16px 12px; }
+    #mantra-menu.mantra-clean .mantra-head { gap: 6px; font-weight: 600; margin-bottom: 10px; padding: 0 6px 10px;
       border-bottom: 1px solid light-dark(rgba(0, 0, 0, .09), rgba(255, 255, 255, .08)); }
-    #zl-menu.zl-clean .zl-hint { font-weight: 400; font-size: 12.5px; color: light-dark(#5c5c66, #a3a3ae); }
-    #zl-menu.zl-clean .zl-grid { gap: 2px 20px; }
-    #zl-menu.zl-clean .zl-entry { gap: 10px; height: 32px; padding: 0 6px; border-radius: 8px; }
-    #zl-menu.zl-clean .zl-entry:hover { background: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .07)); }
-    #zl-menu.zl-clean kbd { font: 600 12.5px/1 -apple-system, system-ui, sans-serif; display: inline-flex;
+    #mantra-menu.mantra-clean .mantra-hint { font-weight: 400; font-size: 12.5px; color: light-dark(#5c5c66, #a3a3ae); }
+    #mantra-menu.mantra-clean .mantra-grid { gap: 2px 20px; }
+    #mantra-menu.mantra-clean .mantra-entry { gap: 10px; height: 32px; padding: 0 6px; border-radius: 8px; }
+    #mantra-menu.mantra-clean .mantra-entry:hover { background: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .07)); }
+    #mantra-menu.mantra-clean kbd { font: 600 12.5px/1 -apple-system, system-ui, sans-serif; display: inline-flex;
       align-items: center; justify-content: center; min-width: 27px; height: 23px; padding: 0 6px;
       box-sizing: border-box; border-radius: 6px; background: light-dark(rgba(0, 0, 0, .05), rgba(255, 255, 255, .08));
       border: 1px solid light-dark(rgba(0, 0, 0, .13), rgba(255, 255, 255, .13)); border-bottom-width: 2px;
       color: light-dark(#33333a, #e4e4ea); flex: none; }
     /* ␣ draws at the baseline; lift it to the middle of the key. */
-    #zl-menu.zl-clean kbd.zl-space { padding-bottom: 10px; }
-    #zl-menu.zl-clean .zl-group .zl-label { font-weight: 600;
+    #mantra-menu.mantra-clean kbd.mantra-space { padding-bottom: 10px; }
+    #mantra-menu.mantra-clean .mantra-group .mantra-label { font-weight: 600;
       color: light-dark(color-mix(in oklab, var(--zen-primary-color, #2f5bd3) 75%, #000), color-mix(in oklab, var(--zen-primary-color, #8aadf4) 40%, #fff)); }
-    #zl-menu.zl-clean .zl-arrow { display: none; }
+    #mantra-menu.mantra-clean .mantra-arrow { display: none; }
 
-    #zl-menu.zl-terminal, #zl-toast.zl-terminal {
+    #mantra-menu.mantra-terminal, #mantra-toast.mantra-terminal {
       font: 12.5px/1.45 "JetBrains Mono", "SF Mono", Menlo, monospace;
       background: light-dark(#f5f5f7, #1a1b26); color: light-dark(#343b58, #a9b1d6);
       border: 1px solid light-dark(#c8cbd9, #4b5068); border-radius: 8px; box-shadow: 0 16px 40px rgba(0, 0, 0, .35);
     }
-    #zl-menu.zl-terminal { left: auto; right: 24px; transform: none; width: min(640px, calc(100vw - 48px));
+    #mantra-menu.mantra-terminal { left: auto; right: 24px; transform: none; width: min(640px, calc(100vw - 48px));
       padding: 18px 14px 10px; }
-    #zl-menu.zl-terminal .zl-head { position: absolute; top: -10px; left: 12px; right: 12px; gap: 6px; }
-    #zl-menu.zl-terminal .zl-keys, #zl-menu.zl-terminal .zl-title { background: light-dark(#f5f5f7, #1a1b26);
+    #mantra-menu.mantra-terminal .mantra-head { position: absolute; top: -10px; left: 12px; right: 12px; gap: 6px; }
+    #mantra-menu.mantra-terminal .mantra-keys, #mantra-menu.mantra-terminal .mantra-title { background: light-dark(#f5f5f7, #1a1b26);
       color: light-dark(#343b58, #c0caf5); }
-    #zl-menu.zl-terminal .zl-keys { padding-inline-start: 6px; }
-    #zl-menu.zl-terminal .zl-title { padding-inline-end: 6px; }
-    #zl-menu.zl-terminal .zl-hint { display: none; }
-    #zl-menu.zl-terminal kbd { font: inherit; background: none; border: 0; padding: 0; }
-    #zl-menu.zl-terminal .zl-grid { gap: 2px 18px; }
-    #zl-menu.zl-terminal .zl-entry { gap: 8px; }
-    #zl-menu.zl-terminal .zl-entry kbd { color: light-dark(#b15c00, #ff9e64); min-width: 1.2em; }
-    #zl-menu.zl-terminal .zl-arrow { color: light-dark(#9699a8, #565f89); }
-    #zl-menu.zl-terminal .zl-group .zl-label { color: light-dark(#2f5bd3, #7aa2f7); }
-    #zl-menu.zl-terminal .zl-entry:hover .zl-label { text-decoration: underline; }
-    #zl-menu.zl-terminal .zl-foot { margin-top: 8px; color: light-dark(#9699a8, #565f89); }
-    #zl-menu.zl-clean .zl-foot { display: none; }
+    #mantra-menu.mantra-terminal .mantra-keys { padding-inline-start: 6px; }
+    #mantra-menu.mantra-terminal .mantra-title { padding-inline-end: 6px; }
+    #mantra-menu.mantra-terminal .mantra-hint { display: none; }
+    #mantra-menu.mantra-terminal kbd { font: inherit; background: none; border: 0; padding: 0; }
+    #mantra-menu.mantra-terminal .mantra-grid { gap: 2px 18px; }
+    #mantra-menu.mantra-terminal .mantra-entry { gap: 8px; }
+    #mantra-menu.mantra-terminal .mantra-entry kbd { color: light-dark(#b15c00, #ff9e64); min-width: 1.2em; }
+    #mantra-menu.mantra-terminal .mantra-arrow { color: light-dark(#9699a8, #565f89); }
+    #mantra-menu.mantra-terminal .mantra-group .mantra-label { color: light-dark(#2f5bd3, #7aa2f7); }
+    #mantra-menu.mantra-terminal .mantra-entry:hover .mantra-label { text-decoration: underline; }
+    #mantra-menu.mantra-terminal .mantra-foot { margin-top: 8px; color: light-dark(#9699a8, #565f89); }
+    #mantra-menu.mantra-clean .mantra-foot { display: none; }
 
-    #zl-toast { left: 50%; bottom: 24px; transform: translateX(-50%); padding: 10px 16px; white-space: nowrap; }
+    #mantra-toast { left: 50%; bottom: 24px; transform: translateX(-50%); padding: 10px 16px; white-space: nowrap; }
 
     /* Sidebar browse mode: highlight, selection, tabs to move, relative numbers. */
-    #zl-browse { position: fixed; bottom: 12px; z-index: 2147482999; padding: 8px 10px; box-sizing: border-box;
+    #mantra-browse { position: fixed; bottom: 12px; z-index: 2147482999; padding: 8px 10px; box-sizing: border-box;
       color-scheme: light dark; user-select: none; -moz-user-select: none; }
-    #zl-browse[hidden] { display: none; }
-    #zl-browse.zl-clean { font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    #mantra-browse[hidden] { display: none; }
+    #mantra-browse.mantra-clean { font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
       background: light-dark(rgba(248, 248, 250, .96), rgba(26, 26, 31, .95)); color: light-dark(#18181c, #ededf2);
       border: 1px solid light-dark(rgba(0, 0, 0, .12), rgba(255, 255, 255, .12)); border-radius: 10px;
       box-shadow: 0 12px 30px rgba(0, 0, 0, .3); }
-    #zl-browse.zl-terminal { font: 11.5px/1.45 "JetBrains Mono", "SF Mono", Menlo, monospace;
+    #mantra-browse.mantra-terminal { font: 11.5px/1.45 "JetBrains Mono", "SF Mono", Menlo, monospace;
       background: light-dark(#f5f5f7, #1a1b26); color: light-dark(#343b58, #a9b1d6);
       border: 1px solid light-dark(#c8cbd9, #4b5068); border-radius: 8px; }
-    #zl-browse .zl-browse-head { font-weight: 600; }
-    #zl-browse .zl-browse-keys { margin-top: 3px; opacity: .7; display: flex; flex-wrap: wrap; gap: 0 10px; }
-    #zl-browse .zl-browse-keys > span { white-space: nowrap; }
+    #mantra-browse .mantra-browse-head { font-weight: 600; }
+    #mantra-browse .mantra-browse-keys { margin-top: 3px; opacity: .7; display: flex; flex-wrap: wrap; gap: 0 10px; }
+    #mantra-browse .mantra-browse-keys > span { white-space: nowrap; }
     /* Browse cards: the preview and the delete card, beside the sidebar. Same glass, rows and key chips as the palette. */
-    #zl-browse-preview, #zl-browse-confirm { position: fixed; z-index: 2147482998; width: 290px; box-sizing: border-box; overflow: hidden;
+    #mantra-browse-preview, #mantra-browse-confirm { position: fixed; z-index: 2147482998; width: 290px; box-sizing: border-box; overflow: hidden;
       color-scheme: light dark; user-select: none; -moz-user-select: none; pointer-events: none;
       --zb-dim: light-dark(#5c5c66, #a3a3ae); --zb-faint: light-dark(#7a7a85, #8a8a95);
       --zb-line: light-dark(rgba(0, 0, 0, .08), rgba(255, 255, 255, .07)); --zb-cur: light-dark(rgba(0, 0, 0, .07), rgba(255, 255, 255, .12));
       --zb-tile: light-dark(rgba(0, 0, 0, .05), rgba(255, 255, 255, .08)); --zb-red: light-dark(#d03030, #ff7a7a); }
-    #zl-browse-confirm { width: 270px; pointer-events: auto; }
-    #zl-browse-preview[hidden], #zl-browse-confirm[hidden] { display: none; }
-    #zl-browse-preview.zl-clean, #zl-browse-confirm.zl-clean { font: 12px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    #mantra-browse-confirm { width: 270px; pointer-events: auto; }
+    #mantra-browse-preview[hidden], #mantra-browse-confirm[hidden] { display: none; }
+    #mantra-browse-preview.mantra-clean, #mantra-browse-confirm.mantra-clean { font: 12px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
       background: light-dark(rgba(250, 250, 252, .9), rgba(28, 28, 33, .9)); backdrop-filter: blur(30px) saturate(1.4);
       color: light-dark(#18181c, #ededf2); border: 1px solid light-dark(rgba(0, 0, 0, .1), rgba(255, 255, 255, .1)); border-radius: 12px;
       box-shadow: 0 0 0 .5px rgba(0, 0, 0, .3), 0 16px 40px rgba(0, 0, 0, .35); }
-    #zl-browse-preview.zl-terminal, #zl-browse-confirm.zl-terminal { font: 11.5px/1.45 "JetBrains Mono", "SF Mono", Menlo, monospace;
+    #mantra-browse-preview.mantra-terminal, #mantra-browse-confirm.mantra-terminal { font: 11.5px/1.45 "JetBrains Mono", "SF Mono", Menlo, monospace;
       background: light-dark(#f5f5f7, #1a1b26); color: light-dark(#343b58, #a9b1d6);
       border: 1px solid light-dark(#c8cbd9, #4b5068); border-radius: 8px;
       --zb-line: light-dark(#c8cbd9, #4b5068); --zb-cur: light-dark(rgba(52, 59, 88, .1), rgba(122, 162, 247, .16)); }
-    :is(#zl-browse-preview, #zl-browse-confirm) .zl-bp-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px;
+    :is(#mantra-browse-preview, #mantra-browse-confirm) .mantra-bp-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px;
       border-bottom: 1px solid var(--zb-line); }
-    :is(#zl-browse-preview, #zl-browse-confirm) .zl-bp-title { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: 12.5px;
+    :is(#mantra-browse-preview, #mantra-browse-confirm) .mantra-bp-title { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: 12.5px;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    :is(#zl-browse-preview, #zl-browse-confirm) .zl-bp-site { flex: 0 1 auto; max-width: 45%; color: var(--zb-faint); font-size: 11px;
+    :is(#mantra-browse-preview, #mantra-browse-confirm) .mantra-bp-site { flex: 0 1 auto; max-width: 45%; color: var(--zb-faint); font-size: 11px;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    :is(#zl-browse-preview, #zl-browse-confirm) .zl-bp-icon { width: 14px; height: 14px; flex: none; border-radius: 3px; object-fit: contain; }
-    :is(#zl-browse-preview, #zl-browse-confirm) .zl-bp-blank { background: var(--zb-tile); }
-    #zl-browse-preview .zl-bp-folder { border-radius: 2px 4px 4px 4px; background: var(--zb-dim); opacity: .6; height: 11px; }
-    #zl-browse-preview .zl-bp-body { padding: 8px; }
-    #zl-browse-preview .zl-bp-thumb { display: flex; align-items: center; justify-content: center; min-height: 72px;
+    :is(#mantra-browse-preview, #mantra-browse-confirm) .mantra-bp-icon { width: 14px; height: 14px; flex: none; border-radius: 3px; object-fit: contain; -moz-context-properties: fill, stroke; fill: currentColor; stroke: currentColor; }
+    :is(#mantra-browse-preview, #mantra-browse-confirm) .mantra-bp-blank { background: var(--zb-tile); }
+    #mantra-browse-preview .mantra-bp-folder { border-radius: 2px 4px 4px 4px; background: var(--zb-dim); opacity: .6; height: 11px; }
+    #mantra-browse-preview .mantra-bp-body { padding: 8px; }
+    #mantra-browse-preview .mantra-bp-thumb { display: flex; align-items: center; justify-content: center; min-height: 72px;
       border-radius: 6px; overflow: hidden; background: var(--zb-tile); }
-    #zl-browse-preview .zl-bp-thumb canvas { display: block; width: 100%; height: auto; }
-    #zl-browse-preview .zl-bp-none { color: var(--zb-faint); padding: 22px 0; }
-    #zl-browse-preview .zl-bp-meta { display: flex; justify-content: space-between; gap: 8px; padding: 6px 2px 0; color: var(--zb-faint); font-size: 10.5px; }
-    #zl-browse-preview .zl-bp-meta:not(:has(span:not(:empty))) { display: none; }
-    #zl-browse-preview .zl-bp-list { display: flex; flex-direction: column; }
-    #zl-browse-preview .zl-bp-item { display: flex; align-items: center; gap: 8px; padding: 4px 4px; border-radius: 6px; }
-    #zl-browse-preview .zl-bp-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #zl-browse-preview .zl-bp-more { padding: 4px; color: var(--zb-faint); }
-    #zl-browse-confirm .zl-bc-list { padding: 4px; }
-    #zl-browse-confirm .zl-bc-opt { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 7px; cursor: default; }
-    #zl-browse-confirm .zl-bc-opt.cur { background: var(--zb-cur); }
-    #zl-browse-confirm .zl-bc-opt.danger { color: var(--zb-red); }
-    #zl-browse-confirm .zl-bc-opt.danger.cur { background: light-dark(rgba(208, 48, 48, .1), rgba(255, 90, 90, .16)); }
-    #zl-browse-confirm kbd { margin-left: auto; min-width: 20px; height: 18px; padding: 0 5px; box-sizing: border-box;
+    #mantra-browse-preview .mantra-bp-thumb canvas { display: block; width: 100%; height: auto; }
+    #mantra-browse-preview .mantra-bp-none { color: var(--zb-faint); padding: 22px 0; }
+    #mantra-browse-preview .mantra-bp-meta { display: flex; justify-content: space-between; gap: 8px; padding: 6px 2px 0; color: var(--zb-faint); font-size: 10.5px; }
+    #mantra-browse-preview .mantra-bp-meta:not(:has(span:not(:empty))) { display: none; }
+    #mantra-browse-preview .mantra-bp-list { display: flex; flex-direction: column; }
+    #mantra-browse-preview .mantra-bp-item { display: flex; align-items: center; gap: 8px; padding: 4px 4px; border-radius: 6px; }
+    #mantra-browse-preview .mantra-bp-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #mantra-browse-preview .mantra-bp-more { padding: 4px; color: var(--zb-faint); }
+    #mantra-browse-confirm .mantra-bc-list { padding: 4px; }
+    #mantra-browse-confirm .mantra-bc-opt { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 7px; cursor: default; }
+    #mantra-browse-confirm .mantra-bc-opt.cur { background: var(--zb-cur); }
+    #mantra-browse-confirm .mantra-bc-opt.danger { color: var(--zb-red); }
+    #mantra-browse-confirm .mantra-bc-opt.danger.cur { background: light-dark(rgba(208, 48, 48, .1), rgba(255, 90, 90, .16)); }
+    #mantra-browse-confirm kbd { margin-left: auto; min-width: 20px; height: 18px; padding: 0 5px; box-sizing: border-box;
       display: inline-flex; align-items: center; justify-content: center; font: 500 10.5px/1 -apple-system, system-ui, sans-serif;
       border-radius: 5px; background: var(--zb-tile); color: var(--zb-dim); }
-    #zl-browse-confirm.zl-terminal kbd { font-family: inherit; }
-    #zl-browse-confirm .zl-bc-foot { display: flex; gap: 12px; padding: 7px 12px; border-top: 1px solid var(--zb-line);
+    #mantra-browse-confirm.mantra-terminal kbd { font-family: inherit; }
+    #mantra-browse-confirm .mantra-bc-foot { display: flex; gap: 12px; padding: 7px 12px; border-top: 1px solid var(--zb-line);
       color: var(--zb-faint); font-size: 10.5px; }
     /* Firefox's own hover preview would show the tab under the mouse instead. */
     :root[mantra-browse-preview] #tab-preview-panel { display: none !important; }
     #tabbrowser-tab-tooltip > .mantra-tab-memory { margin-top: 2px; opacity: .65; }
     #tab-preview-panel .mantra-tab-memory { color: var(--text-color-deemphasized); white-space: nowrap;
       overflow: hidden; text-overflow: ellipsis; }
+    /* The workspace color, moved toward black or white so it shows on any sidebar. */
+    :root[mantra-browse] :is(tab, zen-folder) { --mantra-acc: light-dark(color-mix(in oklab, var(--zen-primary-color, AccentColor) 75%, #000), color-mix(in oklab, var(--zen-primary-color, AccentColor) 55%, #fff)); }
     :root[mantra-browse] tab[mantra-hl] > .tab-stack > .tab-background {
-      outline: 2px solid var(--zen-primary-color, AccentColor) !important; outline-offset: -2px; }
+      outline: 2px solid var(--mantra-acc) !important; outline-offset: -2px; }
     /* A highlighted folder is outlined and tinted as a whole, with its tabs. */
     :root[mantra-browse] zen-folder[mantra-hl] {
-      outline: 2px solid var(--zen-primary-color, AccentColor) !important; outline-offset: -2px; border-radius: 8px;
-      background-color: color-mix(in srgb, var(--zen-primary-color, AccentColor) 14%, transparent) !important; }
+      outline: 2px solid var(--mantra-acc) !important; outline-offset: -2px; border-radius: 8px;
+      background-color: color-mix(in srgb, var(--mantra-acc) 14%, transparent) !important; }
     :root[mantra-browse] tab[mantra-sel] > .tab-stack > .tab-background,
     :root[mantra-browse] zen-folder[mantra-sel] > .tab-group-label-container {
-      background-color: color-mix(in srgb, var(--zen-primary-color, AccentColor) 28%, transparent) !important; }
+      background-color: color-mix(in srgb, var(--mantra-acc) 28%, transparent) !important; }
     :root[mantra-browse] tab[mantra-yank] > .tab-stack > .tab-background {
-      outline: 1px dashed var(--zen-primary-color, AccentColor) !important; outline-offset: -3px; }
+      outline: 1px dashed var(--mantra-acc) !important; outline-offset: -3px; }
     :root[mantra-browse] .tab-content[mantra-rel],
     :root[mantra-browse] .tab-group-label-container[mantra-rel] { position: relative; }
     :root[mantra-browse] .tab-content[mantra-rel]::after,
@@ -1036,12 +1041,12 @@
   function ensureMenu() {
     if (menu) return;
     menu = el("div");
-    menu.id = "zl-menu";
+    menu.id = "mantra-menu";
     menu.hidden = true;
     // Clicking an entry runs it without taking focus from the page.
     menu.addEventListener("mousedown", event => {
       event.preventDefault();
-      const entry = event.target.closest?.(".zl-entry");
+      const entry = event.target.closest?.(".mantra-entry");
       if (entry && chord) chordKey({ key: entry.dataset.key });
     });
     document.documentElement.appendChild(menu);
@@ -1070,34 +1075,34 @@
     const theme = Config.getConfig().theme;
     const terminal = theme === "terminal";
     const node = currentNode();
-    menu.className = `zl-${theme}`;
+    menu.className = `mantra-${theme}`;
     menu.replaceChildren();
 
-    const head = el("div", "zl-head");
-    const keys = el("span", "zl-keys");
+    const head = el("div", "mantra-head");
+    const keys = el("span", "mantra-keys");
     const parts = [leaderLabel(chord.source), ...chord.path.map(k => KEY_NAMES[k] ?? k)];
     if (terminal) keys.textContent = parts.join(" ");
     else for (const part of parts) keys.appendChild(keyCap(part));
-    head.append(keys, el("span", "zl-title", node.label), el("span", "zl-hint", "⌫ back · esc close"));
+    head.append(keys, el("span", "mantra-title", node.label), el("span", "mantra-hint", "⌫ back · esc close"));
 
-    const grid = el("div", "zl-grid");
+    const grid = el("div", "mantra-grid");
     for (const key of [...node.children.keys()].sort(sortKeys)) {
       const child = node.children.get(key);
       const group = !!child.children;
-      const entry = el("div", group ? "zl-entry zl-group" : "zl-entry");
+      const entry = el("div", group ? "mantra-entry mantra-group" : "mantra-entry");
       entry.dataset.key = key;
       let label = group ? child.label : child.command.label;
       if (terminal) label = group ? `+${label.toLowerCase()}` : label.toLowerCase();
       else if (group) label += " ›";
-      entry.append(keyCap(KEY_NAMES[key] ?? key), el("span", "zl-arrow", "→"), el("span", "zl-label", label));
+      entry.append(keyCap(KEY_NAMES[key] ?? key), el("span", "mantra-arrow", "→"), el("span", "mantra-label", label));
       grid.appendChild(entry);
     }
-    menu.append(head, grid, el("div", "zl-foot", "<bs> up · <esc> close"));
+    menu.append(head, grid, el("div", "mantra-foot", "<bs> up · <esc> close"));
     menu.hidden = false;
   }
 
   function keyCap(text) {
-    return el("kbd", text === "␣" ? "zl-space" : "", text);
+    return el("kbd", text === "␣" ? "mantra-space" : "", text);
   }
 
   function hideMenu() {
@@ -1107,10 +1112,10 @@
   function toast(text) {
     if (!toastBox) {
       toastBox = el("div");
-      toastBox.id = "zl-toast";
+      toastBox.id = "mantra-toast";
       document.documentElement.appendChild(toastBox);
     }
-    toastBox.className = `zl-${Config.getConfig().theme}`;
+    toastBox.className = `mantra-${Config.getConfig().theme}`;
     toastBox.textContent = text;
     toastBox.hidden = false;
     clearTimeout(toastTimer);
@@ -1198,18 +1203,18 @@
     }
     ensureMenu();
     const theme = Config.getConfig().theme;
-    menu.className = `zl-${theme}`;
+    menu.className = `mantra-${theme}`;
     menu.replaceChildren();
-    const head = el("div", "zl-head");
-    const keys = el("span", "zl-keys");
+    const head = el("div", "mantra-head");
+    const keys = el("span", "mantra-keys");
     keys.appendChild(el("kbd", "", typed));
-    head.append(keys, el("span", "zl-title", "Page keys"), el("span", "zl-hint", "esc cancels"));
-    const grid = el("div", "zl-grid");
+    head.append(keys, el("span", "mantra-title", "Page keys"), el("span", "mantra-hint", "esc cancels"));
+    const grid = el("div", "mantra-grid");
     for (const [rest, id] of entries) {
       let label = commands.get(id).label;
       if (theme === "terminal") label = label.toLowerCase();
-      const entry = el("div", "zl-entry");
-      entry.append(el("kbd", "", rest.slice(sequence.length)), el("span", "zl-arrow", "→"), el("span", "zl-label", label));
+      const entry = el("div", "mantra-entry");
+      entry.append(el("kbd", "", rest.slice(sequence.length)), el("span", "mantra-arrow", "→"), el("span", "mantra-label", label));
       grid.appendChild(entry);
     }
     menu.append(head, grid);
@@ -1233,18 +1238,16 @@
 
   // Section: window API, used by the parent actor
 
-  const LEGACY = {
-    "toggle-sidebar": () => toggleSidebar(),
-    commands: () => openZenCommands(),
+  // Names the page side can ask for (ALLOWED in MantraParent.sys.mjs).
+  const FROM_PAGE = {
     "focus-sidebar": () => focusSidebar(),
-    "focus-content": () => focusContent(),
     palette: () => openPalette(null),
   };
 
   window.mantra = Object.freeze({
-    // A legacy name above, or any command id ("tab.sort").
+    // A name above, or any command id ("tab.sort").
     run(name) {
-      const fn = Object.hasOwn(LEGACY, name) ? LEGACY[name] : null;
+      const fn = Object.hasOwn(FROM_PAGE, name) ? FROM_PAGE[name] : null;
       if (!fn) {
         const command = commands.get(name);
         if (command) runCommand(command);
@@ -1454,7 +1457,9 @@
 
   // Close the palette when focus moves elsewhere, such as to the sidebar.
   function onFocusIn(event) {
-    if (palette?.isOpen && !palette.busy && !palette.contains(event.originalTarget)) palette.close({ restore: false });
+    if (!palette?.isOpen || palette.contains(event.originalTarget)) return;
+    if (palette.busy) setTimeout(() => palette.takeFocus(), 0);
+    else palette.close({ restore: false });
   }
 
   // Section: start

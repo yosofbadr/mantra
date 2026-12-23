@@ -1,6 +1,6 @@
 /* Mantra arrange card (arrange.sys.mjs). Same look as the clean palette. */
 
-#zl-arrange {
+#mantra-arrange {
   position: fixed; z-index: 2147482500; transform: translate(-50%, -100%);
   color-scheme: light dark; outline: none;
   --za-acc: var(--zen-primary-color, #8aadf4);
@@ -17,41 +17,41 @@
   box-shadow: 0 18px 50px rgba(0, 0, 0, .28);
   user-select: none; -moz-user-select: none; cursor: default;
 }
-#zl-arrange[hidden] { display: none !important; }
-#zl-arrange.zl-terminal { font-family: ui-monospace, "SF Mono", Menlo, monospace; border-radius: 6px; }
-#zl-arrange .za-title { font-weight: 600; font-size: 12px; color: var(--za-faint); }
-#zl-arrange .za-map { position: relative; border-radius: 8px; background: var(--za-tile); overflow: hidden; }
-#zl-arrange .za-pane {
+#mantra-arrange[hidden] { display: none !important; }
+#mantra-arrange.mantra-terminal { font-family: ui-monospace, "SF Mono", Menlo, monospace; border-radius: 6px; }
+#mantra-arrange .za-title { font-weight: 600; font-size: 12px; color: var(--za-faint); }
+#mantra-arrange .za-map { position: relative; border-radius: 8px; background: var(--za-tile); overflow: hidden; }
+#mantra-arrange .za-pane {
   position: absolute; box-sizing: border-box; border: 2px solid transparent; background-clip: padding-box;
   display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px; overflow: hidden;
   transition: left .12s, top .12s, width .12s, height .12s;
 }
-#zl-arrange .za-pane::before {
+#mantra-arrange .za-pane::before {
   content: ""; position: absolute; inset: 2px; border-radius: 6px; z-index: -1;
   background: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .09));
 }
-#zl-arrange .za-pane[sel]::before { background: color-mix(in oklab, var(--za-acc) 28%, transparent); box-shadow: inset 0 0 0 1.5px var(--za-acc-read); }
-#zl-arrange .za-pane { isolation: isolate; }
-#zl-arrange .za-icon { width: 16px; height: 16px; flex: none; }
-#zl-arrange .za-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-#zl-arrange .za-pane:not([sel]) .za-label { color: light-dark(#5c5c66, #a3a3ae); }
-#zl-arrange .za-cells {
+#mantra-arrange .za-pane[sel]::before { background: color-mix(in oklab, var(--za-acc) 28%, transparent); box-shadow: inset 0 0 0 1.5px var(--za-acc-read); }
+#mantra-arrange .za-pane { isolation: isolate; }
+#mantra-arrange .za-icon { width: 16px; height: 16px; flex: none; -moz-context-properties: fill, stroke; fill: currentColor; stroke: currentColor; }
+#mantra-arrange .za-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#mantra-arrange .za-pane:not([sel]) .za-label { color: light-dark(#5c5c66, #a3a3ae); }
+#mantra-arrange .za-cells {
   position: absolute; inset: 0; display: grid; grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(4, 1fr);
   pointer-events: none; opacity: 0;
 }
-#zl-arrange[cells] .za-cells { opacity: 1; pointer-events: auto; }
-#zl-arrange[cells]:not([preview]) .za-pane { opacity: .45; }
-#zl-arrange .za-cell { border-right: 1px solid var(--za-line); border-bottom: 1px solid var(--za-line); }
-#zl-arrange .za-cell:nth-child(6n) { border-right: 0; }
-#zl-arrange .za-cell:nth-child(n+19) { border-bottom: 0; }
-#zl-arrange .za-box {
+#mantra-arrange[cells] .za-cells { opacity: 1; pointer-events: auto; }
+#mantra-arrange[cells]:not([preview]) .za-pane { opacity: .45; }
+#mantra-arrange .za-cell { border-right: 1px solid var(--za-line); border-bottom: 1px solid var(--za-line); }
+#mantra-arrange .za-cell:nth-child(6n) { border-right: 0; }
+#mantra-arrange .za-cell:nth-child(n+19) { border-bottom: 0; }
+#mantra-arrange .za-box {
   position: absolute; box-sizing: border-box; pointer-events: none; border-radius: 6px;
   --za-bad: light-dark(#d23c3c, #ff6b6b);
   background: color-mix(in oklab, var(--za-bad) 22%, transparent); box-shadow: inset 0 0 0 2px var(--za-bad);
 }
-#zl-arrange .za-box[hidden] { display: none; }
-#zl-arrange[bad] .za-hint { color: light-dark(#b42d2d, #ff8a8a); }
-#zl-arrange .za-cell[cursor] { box-shadow: inset 0 0 0 2px var(--za-acc-read); border-radius: 3px; }
-#zl-arrange .za-hint { font-size: 11.5px; color: var(--za-faint); white-space: nowrap; }
-#zl-arrange[nope] .za-map { animation: za-nope .28s; }
+#mantra-arrange .za-box[hidden] { display: none; }
+#mantra-arrange[bad] .za-hint { color: light-dark(#b42d2d, #ff8a8a); }
+#mantra-arrange .za-cell[cursor] { box-shadow: inset 0 0 0 2px var(--za-acc-read); border-radius: 3px; }
+#mantra-arrange .za-hint { font-size: 11.5px; color: var(--za-faint); white-space: nowrap; }
+#mantra-arrange[nope] .za-map { animation: za-nope .28s; }
 @keyframes za-nope { 25% { translate: -4px 0; } 75% { translate: 4px 0; } }

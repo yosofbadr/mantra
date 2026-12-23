@@ -45,12 +45,17 @@ function folderOf(tab) {
   return tab?.group?.isZenFolder ? tab.group : null;
 }
 
+// Keys that act on the highlighted row, so they do nothing in an empty
+// workspace.
+const NEEDS_ROW = new Set(["<Enter>", "o", "l", "<Right>", "h", "<Left>", "J", "K", "v", "x", "r", "y", "a"]);
+
 export class BrowseMode {
   #win;
   #doc;
   #host;
   #active = false;
   #rows = [];
+  #switchedAt = 0; // when H or L last changed the workspace
   #at = null; // the highlighted row (an element, so it follows moves)
   #index = 0; // its index, for when it disappears
   #selected = new Set();
@@ -98,6 +103,7 @@ export class BrowseMode {
     this.#selected.clear();
     this.#count = "";
     this.#pending = null;
+    this.#switchedAt = 0;
     this.#help = false;
     this.#rows = this.#computeRows();
     this.#at = this.#rowFor(this.#original) ?? this.#firstLoose();
@@ -161,6 +167,7 @@ export class BrowseMode {
     gBrowser.selectedBrowser.blur();
     const focused = this.#doc.commandDispatcher.focusedElement;
     if (focused?.localName === "browser") focused.blur();
+    else if (focused?.closest?.("#urlbar")) this.#win.gURLBar.blur();
   }
 
   #listen() {
@@ -174,14 +181,16 @@ export class BrowseMode {
     // Leave on a click outside the help box: a click on a tab then selects
     // it as usual, a click on the page gives it the keys. Leave when focus
     // goes to a text field. Switching tabs focuses the new page, so focus on
-    // a page is taken back instead.
+    // a page is taken back instead. So is focus on the address bar right
+    // after H or L: Zen puts it there when the workspace is empty.
     const onMouseDown = event => {
       const t = event.originalTarget;
       if (!this.#hud?.contains(t) && !this.#confirmCard?.contains(t)) this.leave({ focusPage: false });
     };
     const onFocus = event => {
       const t = event.originalTarget;
-      if (t?.localName === "browser") {
+      const zenMovedIt = t?.closest?.("#urlbar") && Date.now() - this.#switchedAt < 1000;
+      if (t?.localName === "browser" || zenMovedIt) {
         win.setTimeout(() => this.#active && this.#holdFocus(), 0);
       } else if (t?.localName === "input" || t?.localName === "textarea" || t?.isContentEditable || t?.closest?.("#urlbar")) {
         this.leave({ focusPage: false });
@@ -231,7 +240,10 @@ export class BrowseMode {
     if (!this.#active) return;
     this.#rows = this.#computeRows();
     if (!this.#rows.length) {
-      this.leave({ focusPage: true });
+      // H and L can pass through an empty workspace.
+      this.#at = null;
+      if (this.#switchedAt) this.#render();
+      else this.leave({ focusPage: true });
       return;
     }
     if (!this.#rows.includes(this.#at)) {
@@ -334,7 +346,7 @@ export class BrowseMode {
   #drawHud() {
     if (!this.#hud) {
       this.#hud = this.#doc.createElementNS(HTML, "div");
-      this.#hud.id = "zl-browse";
+      this.#hud.id = "mantra-browse";
       this.#doc.documentElement.appendChild(this.#hud);
       // Follow the sidebar when it finishes sliding in or out.
       this.#doc.getElementById("navigator-toolbox")?.addEventListener("transitionend", () => {
@@ -342,10 +354,10 @@ export class BrowseMode {
       });
     }
     const hud = this.#hud;
-    hud.className = `zl-${this.#host.theme()}`;
+    hud.className = `mantra-${this.#host.theme()}`;
     const row = this.#at;
-    const parts = [`Browse ${this.#hiIndex() + 1}/${this.#rows.length}`];
-    if (isFolder(row)) parts.push(`folder, ${Ops.folderTabs(row).length} tabs`);
+    const parts = [row ? `Browse ${this.#hiIndex() + 1}/${this.#rows.length}` : "Browse · no tabs here"];
+    if (row && isFolder(row)) parts.push(`folder, ${Ops.folderTabs(row).length} tabs`);
     if (this.#selected.size) parts.push(`${this.#selected.size} selected`);
     if (this.#yanked.length) parts.push(`${this.#yanked.length} to move, p puts them here`);
     if (this.#count) parts.push(this.#count);
@@ -357,10 +369,10 @@ export class BrowseMode {
       : ["j k move", "↵ open", "v select", "x close", "y p move", "a actions", "⇥ preview", "? keys", "Esc back"];
     hud.textContent = "";
     const head = this.#doc.createElementNS(HTML, "div");
-    head.className = "zl-browse-head";
+    head.className = "mantra-browse-head";
     head.textContent = parts.join(" · ");
     const keys = this.#doc.createElementNS(HTML, "div");
-    keys.className = "zl-browse-keys";
+    keys.className = "mantra-browse-keys";
     // One piece per hint, so a line never breaks inside one.
     for (const hint of hints) {
       const piece = this.#doc.createElementNS(HTML, "span");
@@ -421,33 +433,33 @@ export class BrowseMode {
     const make = this.#make;
     if (!this.#preview) {
       this.#preview = make("div");
-      this.#preview.id = "zl-browse-preview";
+      this.#preview.id = "mantra-browse-preview";
       this.#doc.documentElement.appendChild(this.#preview);
     }
     const card = this.#preview;
     const token = ++this.#previewToken;
-    card.className = `zl-${this.#host.theme()}`;
-    const head = make("div", "zl-bp-head");
-    const body = make("div", "zl-bp-body");
-    const meta = make("div", "zl-bp-meta");
+    card.className = `mantra-${this.#host.theme()}`;
+    const head = make("div", "mantra-bp-head");
+    const body = make("div", "mantra-bp-body");
+    const meta = make("div", "mantra-bp-meta");
     const wsName = this.#workspaceName(row);
     if (isFolder(row)) {
       const tabs = Ops.folderTabs(row);
-      head.append(make("span", "zl-bp-icon zl-bp-folder"), make("div", "zl-bp-title", row.label || "Folder"), make("div", "zl-bp-site", "Folder"));
-      const list = make("div", "zl-bp-list");
+      head.append(make("span", "mantra-bp-icon mantra-bp-folder"), make("div", "mantra-bp-title", row.label || "Folder"), make("div", "mantra-bp-site", "Folder"));
+      const list = make("div", "mantra-bp-list");
       for (const tab of tabs.slice(0, 8)) {
-        const item = make("div", "zl-bp-item");
+        const item = make("div", "mantra-bp-item");
         item.append(this.#icon(tab), make("span", "", tab.label));
         list.append(item);
       }
-      if (tabs.length > 8) list.append(make("div", "zl-bp-more", `and ${tabs.length - 8} more`));
-      if (!tabs.length) list.append(make("div", "zl-bp-more", "Empty"));
+      if (tabs.length > 8) list.append(make("div", "mantra-bp-more", `and ${tabs.length - 8} more`));
+      if (!tabs.length) list.append(make("div", "mantra-bp-more", "Empty"));
       meta.append(make("span", "", wsName), make("span", "", `${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"}`));
       body.append(list, meta);
     } else {
       const url = Sources.tabUrl(row);
-      head.append(this.#icon(row), make("div", "zl-bp-title", row.label || url), make("div", "zl-bp-site", Sources.siteOf(url) || ""));
-      const thumb = make("div", "zl-bp-thumb");
+      head.append(this.#icon(row), make("div", "mantra-bp-title", row.label || url), make("div", "mantra-bp-site", Sources.siteOf(url) || ""));
+      const thumb = make("div", "mantra-bp-thumb");
       const when = row.selected ? "Current tab" : row.lastAccessed ? `used ${ago(row.lastAccessed)}` : "";
       meta.append(make("span", "", wsName), make("span", "", when));
       body.append(thumb, meta);
@@ -460,7 +472,7 @@ export class BrowseMode {
         canvas.getContext("2d").drawImage(bitmap, 0, 0);
         thumb.append(canvas);
       } else {
-        thumb.append(make("span", "zl-bp-none", row.hasAttribute("pending") ? "Not loaded" : "No preview"));
+        thumb.append(make("span", "mantra-bp-none", row.hasAttribute("pending") ? "Not loaded" : "No preview"));
       }
     }
     card.replaceChildren(head, body);
@@ -479,8 +491,8 @@ export class BrowseMode {
   // The tab's own icon, already loaded by the sidebar.
   #icon(tab) {
     const src = tab.getAttribute("image");
-    if (!src) return this.#make("span", "zl-bp-icon zl-bp-blank");
-    const img = this.#make("img", "zl-bp-icon");
+    if (!src) return this.#make("span", "mantra-bp-icon mantra-bp-blank");
+    const img = this.#make("img", "mantra-bp-icon");
     img.src = src;
     return img;
   }
@@ -561,6 +573,7 @@ export class BrowseMode {
     const counted = !!this.#count;
     this.#count = "";
     const side = Services.prefs.getBoolPref("zen.tabs.vertical.right-side", false);
+    if (!this.#rows.length && NEEDS_ROW.has(name)) return true;
     switch (name) {
       case "j": case "<Down>": this.#move(count); break;
       case "k": case "<Up>": this.#move(-count); break;
@@ -706,17 +719,15 @@ export class BrowseMode {
     if (!zw || list.length < 2) return;
     const i = list.findIndex(w => w.uuid === zw.activeWorkspace);
     const next = list[(i + step + list.length) % list.length];
+    this.#switchedAt = Date.now();
     await zw.changeWorkspaceWithID(next.uuid);
     if (!this.#active) return;
+    this.#switchedAt = Date.now();
     this.#holdFocus();
     this.#rows = this.#computeRows();
     this.#at = this.#rowFor(Ops.currentTab(win)) ?? this.#firstLoose();
     // Selected rows were in the other workspace; tabs to move stay.
     this.#selected.clear();
-    if (!this.#rows.length) {
-      this.#drawHud();
-      return;
-    }
     this.#render();
   }
 
@@ -763,7 +774,7 @@ export class BrowseMode {
     this.#hidePreview();
     if (!this.#confirmCard) {
       this.#confirmCard = this.#make("div");
-      this.#confirmCard.id = "zl-browse-confirm";
+      this.#confirmCard.id = "mantra-browse-confirm";
       this.#doc.documentElement.appendChild(this.#confirmCard);
     }
     this.#drawConfirm();
@@ -782,13 +793,13 @@ export class BrowseMode {
     const folder = this.#confirm;
     const make = this.#make;
     const card = this.#confirmCard;
-    card.className = `zl-${this.#host.theme()}`;
+    card.className = `mantra-${this.#host.theme()}`;
     const count = Ops.folderTabs(folder).length;
-    const head = make("div", "zl-bp-head");
-    head.append(make("div", "zl-bp-title", `Delete "${folder.label || "Folder"}"`), make("div", "zl-bp-site", `${count} ${count === 1 ? "tab" : "tabs"}`));
-    const list = make("div", "zl-bc-list");
+    const head = make("div", "mantra-bp-head");
+    head.append(make("div", "mantra-bp-title", `Delete "${folder.label || "Folder"}"`), make("div", "mantra-bp-site", `${count} ${count === 1 ? "tab" : "tabs"}`));
+    const list = make("div", "mantra-bc-list");
     this.#confirmChoices(folder).forEach((choice, i) => {
-      const row = make("div", `zl-bc-opt${choice.danger ? " danger" : ""}${i === this.#confirmAt ? " cur" : ""}`);
+      const row = make("div", `mantra-bc-opt${choice.danger ? " danger" : ""}${i === this.#confirmAt ? " cur" : ""}`);
       row.append(make("span", "", choice.text), make("kbd", "", choice.key));
       row.addEventListener("mouseenter", () => {
         this.#confirmAt = i;
@@ -800,7 +811,7 @@ export class BrowseMode {
       });
       list.append(row);
     });
-    const foot = make("div", "zl-bc-foot");
+    const foot = make("div", "mantra-bc-foot");
     foot.append(make("span", "", "↵ choose"), make("span", "", "u undoes"));
     card.replaceChildren(head, list, foot);
     card.hidden = false;
@@ -878,8 +889,8 @@ export class BrowseMode {
     const { gBrowser } = win;
     const anchor = this.#at;
     const tabs = this.#yanked.filter(t => live(t) && t !== anchor);
-    if (!tabs.length || !anchor) return;
-    if (anchor.hasAttribute?.("zen-essential")) {
+    if (!tabs.length) return;
+    if (anchor?.hasAttribute?.("zen-essential")) {
       this.#host.toast("Tabs can't go among the essentials");
       return;
     }
@@ -890,7 +901,7 @@ export class BrowseMode {
     const folder = isFolder(anchor) ? anchor : folderOf(anchor);
     if (folder) {
       Ops.addToFolder(win, tabs, folder);
-    } else {
+    } else if (anchor) {
       for (const tab of tabs) {
         if (folderOf(tab)) gBrowser.ungroupTab?.(tab);
         if (anchor.pinned && !tab.pinned) gBrowser.pinTab(tab);

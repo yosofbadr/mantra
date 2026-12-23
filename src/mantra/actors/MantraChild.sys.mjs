@@ -30,17 +30,12 @@
 // It answers the browser window's requests for page data (links, headings,
 // text matches, media) and acts on one item when asked. Requests only come
 // from the browser window; the page can't send them. See pagedata.sys.mjs.
-//
-// The old page path ("MantraCommand" event) still works for
-// <Space>e and <Space>: while the vim layer is off.
 
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
-import { keyName, NormalMode, vimKeyMap, PAGE_ACTIONS } from "chrome://sine/content/mantra/keys.sys.mjs";
-import * as Page from "chrome://sine/content/mantra/pagedata.sys.mjs";
-import { PageKeys, REPEATABLE } from "chrome://sine/content/mantra/pagekeys.sys.mjs";
+import { keyName, NormalMode, vimKeyMap, PAGE_ACTIONS } from "../keys.sys.mjs";
+import * as Page from "../pagedata.sys.mjs";
+import { PageKeys, REPEATABLE } from "../pagekeys.sys.mjs";
 
-const FROM_PAGE = new Set(["toggle-sidebar", "commands"]);
-const TRUSTED_KEY_WINDOW_MS = 500;
 // A second Esc in the same text field within this time always leaves it.
 const ESC_AGAIN_MS = 1500;
 // If the parent never answers (it should), stop swallowing keys after this.
@@ -92,7 +87,6 @@ function matchesShortcut(event, shortcut) {
 }
 
 export class MantraChild extends JSWindowActorChild {
-  #lastTrustedKeyAt = 0;
   #chordAt = 0;
   // Keys whose keydown we took. Their keyup is hidden from the page too.
   #heldKeys = new Set();
@@ -134,7 +128,6 @@ export class MantraChild extends JSWindowActorChild {
     if (this.#replaying) return;
     if (event.type === "keydown") this.#onKeyDown(event);
     else if (event.type === "keyup") this.#onKeyUp(event);
-    else if (event.type === "MantraCommand") this.#onPageCommand(event);
   }
 
   #elements = new Page.ElementTable();
@@ -208,22 +201,10 @@ export class MantraChild extends JSWindowActorChild {
     this.#pageKeys.exit();
   }
 
-  // Section: commands sent as a page event
-
-  #onPageCommand(event) {
-    const detail = event.detail;
-    if (typeof detail !== "string" || !FROM_PAGE.has(detail)) return;
-    // Only accept it as the direct result of a key press the user just made.
-    if (Date.now() - this.#lastTrustedKeyAt > TRUSTED_KEY_WINDOW_MS) return;
-    if (!this.document?.hasFocus()) return;
-    this.#send("Mantra:Run", { command: detail });
-  }
-
   // Section: keys
 
   #onKeyDown(event) {
     if (!event.isTrusted) return;
-    this.#lastTrustedKeyAt = Date.now();
     if (MODIFIER_KEYS.has(event.key)) return;
 
     if (this.#chordAt && Date.now() - this.#chordAt > CHORD_STALE_MS) this.#chordAt = 0;

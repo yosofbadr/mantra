@@ -5,7 +5,7 @@
 
 import * as Config from "./config.sys.mjs";
 
-const CSS_URL = "chrome://sine/content/mantra/settings.css";
+const CSS_URL = new URL("settings.css", import.meta.url).href;
 const HTML = "http://www.w3.org/1999/xhtml";
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "OS", "AltGraph", "CapsLock", "Fn"]);
 
@@ -107,7 +107,7 @@ export class Settings {
   open() {
     this.#build();
     const { root, card } = this.#el;
-    root.className = `zl-${this.#host.theme?.() ?? "clean"}`;
+    root.className = `mantra-${this.#host.theme?.() ?? "clean"}`;
     this.#recording = false;
     this.#at = 0;
     this.#render();
@@ -161,7 +161,7 @@ export class Settings {
     if (this.#el) return;
     const m = (tag, cls, text) => this.#make(tag, cls, text);
     const root = m("div");
-    root.id = "zl-settings";
+    root.id = "mantra-settings";
     root.hidden = true;
     const back = m("div", "zs-back");
     const card = m("div", "zs-card");
@@ -343,7 +343,7 @@ export class Settings {
       this.#busy = false;
     }
     if (!this.active) return;
-    if (name === "theme") this.#el.root.className = `zl-${this.#host.theme?.() ?? "clean"}`;
+    if (name === "theme") this.#el.root.className = `mantra-${this.#host.theme?.() ?? "clean"}`;
     this.#render();
   }
 }

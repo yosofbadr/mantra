@@ -1074,10 +1074,10 @@ export function buildCommands(win, helpers) {
       });
     }, { flow: true, when: foldersOn }),
     // Go to: jump list, opener relations, marks
-    C("jump.back", "Back to the previous tab you visited", "Go to", async () => {
+    C("jump.back", "Previous visited tab", "Go to", async () => {
       if (!(await Move.jump(win, -1))) toast("Start of the jump list");
     }),
-    C("jump.forward", "Forward to the next tab you visited", "Go to", async () => {
+    C("jump.forward", "Next visited tab", "Go to", async () => {
       if (!(await Move.jump(win, 1))) toast("End of the jump list");
     }),
     C("jump.list", "Jump list…", "Go to", () => {

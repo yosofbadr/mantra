@@ -21,10 +21,6 @@ const DAY = 24 * HOUR;
 const MAX_STASHES = 100;
 const MAX_SESSIONS = 100;
 
-function live(tab) {
-  return !!tab && tab.isConnected && !tab.closing;
-}
-
 function isEssential(tab) {
   return tab.hasAttribute("zen-essential");
 }

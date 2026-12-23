@@ -9,8 +9,6 @@
 const MINUTE_MS = 60000;
 const UNITS = { m: 1, h: 60, d: 1440, w: 10080 };
 
-export const KEYS = ["is", "ws", "site", "in", "age"];
-
 export const IS_VALUES = {
   audio: "playing sound",
   muted: "muted",

@@ -3,7 +3,7 @@
 // changed in mantra.json show here too. Type to filter, Esc or ? closes.
 // No network code.
 
-const CSS_URL = "chrome://sine/content/mantra/cheatsheet.css";
+const CSS_URL = new URL("cheatsheet.css", import.meta.url).href;
 const HTML = "http://www.w3.org/1999/xhtml";
 const SCROLL_KEYS = { ArrowDown: 40, ArrowUp: -40, PageDown: "page", PageUp: "-page", Home: "top", End: "end" };
 // Editing shortcuts that stay with the filter field.
@@ -36,7 +36,7 @@ export class CheatSheet {
   open() {
     this.#build();
     const { root, input } = this.#el;
-    root.className = `zl-${this.#host.theme?.() ?? "clean"}`;
+    root.className = `mantra-${this.#host.theme?.() ?? "clean"}`;
     this.#fill(this.#host.sections());
     input.value = "";
     this.#filter();
@@ -103,7 +103,7 @@ export class CheatSheet {
     if (this.#el) return;
     const m = (tag, cls, text) => this.#make(tag, cls, text);
     const root = m("div");
-    root.id = "zl-cheat";
+    root.id = "mantra-cheat";
     root.hidden = true;
     const back = m("div", "zc-back");
     const card = m("div", "zc-card");
