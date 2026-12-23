@@ -356,10 +356,10 @@
     return palette;
   }
 
-  function openPalette(scope = null) {
+  function openPalette(scope = null, options) {
     endChord();
     clearSpace();
-    getPalette().open(scope);
+    getPalette().open(scope, null, options);
   }
 
   // Cheat sheet: every key on one card (cheatsheet.sys.mjs).
@@ -401,7 +401,8 @@
     [["⌘K"], "Actions for the row (or →)"],
     [["⇥"], "Mark a row"],
     [["⌘Y"], "Show or hide the preview"],
-    [["⌘A"], "Mark every tab in the results"],
+    [["⌘A"], "Select all text in the search box"],
+    [["⌘⇧A"], "Mark every tab in the results"],
     [["⌘⇧C"], "Copy the results as Markdown"],
     [["⌘⇧⌫"], "Delete the history entry"],
     [["⌘Z"], "Undo a tab change"],
@@ -497,8 +498,8 @@
         && window.gZenVerticalTabsManager?._canReplaceNewTab !== false
         && !document.documentElement.hasAttribute("zen-welcome-stage");
       if (zenWouldSearch && Config.getConfig().newTab === "mantra") {
-        if (palette?.isOpen) palette.close();
-        else openPalette(null);
+        if (palette?.destination === "tab") palette.close();
+        else openPalette(null, { where: "tab" });
         return true;
       }
       return zenNewTab.call(this, werePassedURL, searchClipboard, where, overridePreference, ...rest);
@@ -510,6 +511,16 @@
     if (Object.hasOwn(ui, "handleNewTab")) delete ui.handleNewTab;
     if (ui.handleNewTab !== zenNewTab) ui.handleNewTab = zenNewTab;
     zenNewTab = null;
+  }
+
+  function onOpenLocation(event) {
+    if (event.target.id !== "Browser:OpenLocation" || Config.getConfig().newTab !== "mantra") return;
+    consume(event);
+    if (palette?.destination === "current") {
+      palette.selectQuery();
+      return;
+    }
+    openPalette(null, { where: "current" });
   }
 
   // Zen's own commands (the ones its URL bar lists after Tab), when
@@ -1441,8 +1452,7 @@
     if (chord && !menu?.contains(event.originalTarget)) endChord();
   }
 
-  // Focus moved somewhere else (Cmd+L, a click in the sidebar): close the
-  // palette and leave focus where it went.
+  // Close the palette when focus moves elsewhere, such as to the sidebar.
   function onFocusIn(event) {
     if (palette?.isOpen && !palette.busy && !palette.contains(event.originalTarget)) palette.close({ restore: false });
   }
@@ -1469,6 +1479,7 @@
   });
   loadEngines().catch(error => console.error("[mantra] can't list search engines", error));
   hookNewTab();
+  root.addEventListener("command", onOpenLocation, true);
   root.addEventListener("keydown", onKeyDown, true);
   root.addEventListener("keyup", onKeyUp, true);
   window.addEventListener("mousedown", onMouseDown, true);
@@ -1500,6 +1511,7 @@
     palette?.close({ restore: false });
     settings?.close();
     unhookNewTab();
+    root.removeEventListener("command", onOpenLocation, true);
     root.removeEventListener("keydown", onKeyDown, true);
     root.removeEventListener("keyup", onKeyUp, true);
     clearSpace();

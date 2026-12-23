@@ -69,8 +69,7 @@ export const DEFAULTS = Object.freeze({
   // "notify": a toast when a new tab shows a page that is already open in
   // another tab. "off": no toast.
   duplicates: "notify",
-  // What a new tab (⌘T, the new tab button) opens when Zen would show its
-  // own floating search: "mantra" (the palette) or "zen" (Zen's search).
+  // Search UI for ⌘L and for new tabs when Zen would show its floating search.
   newTab: "mantra",
   // Command chains: { "name": { "label": "…", "steps": [...] } } or
   // { "name": [...] }. A step is a command id, { "wait": ms } (up to

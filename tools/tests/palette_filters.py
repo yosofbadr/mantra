@@ -1,5 +1,5 @@
 """Filters and multi-select: is:/site:/ws:/in:/age: filters, negation,
-completions, Tab and Cmd+A marks, the bulk actions panel, bulk close and
+completions, Tab and Cmd+Shift+A marks, the bulk actions panel, bulk close and
 reopen, bulk move to a workspace. Test profile only, runs in the background.
 Turns other key extensions off while it runs and removes only the tabs it made."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -75,11 +75,11 @@ try:
     query("flt")
     act(TAB); time.sleep(0.2); act(TAB); time.sleep(0.3)
     mk = marks(); check("C Tab marks rows", mk["n"] == 2 and mk["chip"] == "2 marked" and mk["marking"], mk)
-    act("+" + META, "a", "-" + META); time.sleep(0.3)
-    mk = marks(); n = len(titles()); check("C Cmd+A marks every tab row", mk["n"] == n and n >= 5, (mk, n))
+    act("+" + META, "+\ue008", "a", "-\ue008", "-" + META); time.sleep(0.3)
+    mk = marks(); n = len(titles()); check("C Cmd+Shift+A marks every tab row", mk["n"] == n and n >= 5, (mk, n))
     shot("b2f-marked")
-    act("+" + META, "a", "-" + META); time.sleep(0.3)
-    mk = marks(); check("C Cmd+A again clears", mk["n"] == 0 and not mk["marking"], mk)
+    act("+" + META, "+\ue008", "a", "-\ue008", "-" + META); time.sleep(0.3)
+    mk = marks(); check("C Cmd+Shift+A again clears", mk["n"] == 0 and not mk["marking"], mk)
     act(TAB); time.sleep(0.3)
     act(ESC); time.sleep(0.3)
     s = ex(state); mk = marks()
@@ -90,7 +90,7 @@ try:
 
     # D. Bulk close and reopen.
     query("is:dup flt")
-    act("+" + META, "a", "-" + META); time.sleep(0.3)
+    act("+" + META, "+\ue008", "a", "-\ue008", "-" + META); time.sleep(0.3)
     act(ENTER); time.sleep(0.4); s = ex(state); show("D actions:"); shot("b2f-bulk")
     check("D Enter opens bulk actions", s["acts"] and "Close 2 tabs" in s["acts"][0], s["acts"])
     act(ENTER); time.sleep(0.8)
@@ -109,7 +109,7 @@ try:
     else:
         cmdk(); time.sleep(0.4)
         query("site:fltsite")
-        act("+" + META, "a", "-" + META); time.sleep(0.3)
+        act("+" + META, "+\ue008", "a", "-\ue008", "-" + META); time.sleep(0.3)
         act(ENTER); time.sleep(0.4)
         typ("workspace"); show("E actions filtered:")
         act(ENTER); time.sleep(0.5); show("E pick:")

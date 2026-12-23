@@ -2,7 +2,8 @@
 
 Keyboard control for [Zen browser](https://zen-browser.app). Mantra adds a command palette and leader chords. You don't need to know vim to use it.
 
-- **Palette** (`⌘K`). One search over open tabs in every workspace, commands, Zen's own actions, workspaces, bookmarks, history, closed tabs, downloads, extensions and `about:` pages. It opens as a bare search bar in the middle of the window. Type, or press `↓` for recent items. Results come in one ranked list, one line per row, with the kind of each row in a quiet word on the right. What you type is searched on the web unless it clearly names something, as in Firefox's address bar. Tabs and commands go above the web search row when every word matches whole (one word may match loosely). History and bookmarks go above it only when you type one word that starts the site's name (`git` for github.com) or a bookmark's title. The tab you're on never does. Old search result pages are left out of history results. `Shift+Enter` always searches. If nothing matches, Enter opens the text as an address or a web search. A new tab (`⌘T` or the new tab button) opens the palette too, in place of Zen's search box.
+- **Palette** (`⌘K`). Search tabs across workspaces, commands, apps, bookmarks, history and closed tabs. Type to search or press `↓` for recent items. Loose title matches appear below web search. The selected result stays selected while it still matches the text.
+- **Address search** (`⌘T`, `⌘L`). Both open Mantra using Zen's local address-bar results. Enter on a search or address opens a new tab with `⌘T` and navigates the current tab with `⌘L`. `⌘L` selects the current address so you can type over it. The **Address shortcuts** setting restores Zen's address bar.
 - **Site search** (`y cats`, `⌘. s y`). Search YouTube, GitHub, Reddit or any engine in Zen's search settings by its keyword. `⌘. s s` searches the site you're on.
 - **Chords** (`⌘.`, then letters). They work from anywhere, even while you type in a page. If you pause, a menu lists the next keys.
 - **Vim layer** (optional). Hold `Space` as the leader when you're not typing. A tap still reaches the page, so video play/pause keeps working. Normal-mode keys such as `H`, `L`, `x` and `m a` work outside text fields, and so do page keys: `j` `k` scrolling with counts, `f` link hints, `v` visual mode, `/` find and `]]` next page.
@@ -44,7 +45,7 @@ Typing the name of a popular web app lists it first: "slack" offers Slack, "cal"
 
 ### Site search
 
-Mantra uses the search engines in Zen's settings (Settings > Search). An engine with a keyword is a site search. Type the keyword and a space, and the keyword turns into a chip: `y ` becomes **YouTube**. Rows under the chip are the search itself, then pages from that site in your history. Enter opens the search in a new tab. `Backspace` on empty text removes the chip.
+Mantra uses the search engines in Zen's settings (Settings > Search). Type a configured keyword, such as `y` for YouTube, then press Tab or Space to start a site search. Below the search action, Mantra lists matching pages from that site's history. Enter opens the search in a new tab from `⌘T` or `⌘K`, or uses the current tab from `⌘L`. Backspace on empty text returns to the main search.
 
 Typing part of the name works too: `you`, then `Tab` on the "Search YouTube" row sets the chip.
 
@@ -62,15 +63,21 @@ Each Quick Split part can be an open tab, a URL, a quicklink, a history page or 
 | `Ctrl+Enter` | Run and keep the palette open |
 | `Shift+Enter` | Search the web for the text, whatever row is picked |
 | `⌘K` or `→` | Actions for the selected row |
-| `↓` in the empty bar | Show recent items |
+| `↓` in the empty bar | Show current workspace tabs after `⌘T`, or recent items after `⌘K` |
+| `>` after `⌘T` | Open command search in the same bar |
 | `Tab`, `⇧`-click | Mark a row. With marks, Enter opens bulk actions. On a site search row, `Tab` sets the chip instead. |
 | `⌘Y` | Hide or show the preview pane (shown by default) |
-| `⌘A` | Mark or clear every tab in the results |
+| `⌘A` | Select all text in the search box |
+| `⌘⇧A` | Mark or clear every tab in the palette results |
 | `⌘⇧C` | Copy the results (or the marked tabs) as a Markdown list |
 | `⌘⇧⌫` | Delete the selected history entry |
 | `⌘Z` | Undo a tab change made since the palette opened |
 | `↑` `↓`, `Ctrl+N` `Ctrl+P` | Move |
 | `Esc` | Back one step. Clears the text, then the chip, then the marks, then closes. |
+
+Type `settings` in address search to find both Zen Settings and Mantra Settings. Type `mantra settings` to select Mantra Settings directly. Where Zen offers Developer Mode for the current site, type `developer mode` and press Enter to toggle its toolbar.
+
+The workspace tab list opens on the current tab and follows the sidebar order, including Essentials, pinned and unpinned tabs, and nested folders. Each tab shows whether it's loaded. Press Enter on a folder to expand or collapse it in both places. While the list is open, type to filter tabs by title or URL, including tabs in collapsed folders. Press Esc on an empty filter to return to address search.
 
 The actions panel also has these for any row: add to favorites, reset its ranking, and copy all results. Commands also get "Assign keys…" and "Set alias…". Favorites show first when the search is empty. An alias is a short word that puts its command first. "Reset palette ranking" clears every usage count and keeps favorites, aliases and keys.
 
@@ -253,7 +260,7 @@ Chains, quickmarks and URL rules live in `mantra.json`. The palette writes them 
 | `snapshots` | `10` | How many snapshots to keep. `0` turns them off. |
 | `snapshotMinutes` | `30` | Minutes between snapshots, 5 to 1440 |
 | `duplicates` | `"notify"` | `"notify"` or `"off"`: the toast when a new tab's page is already open |
-| `newTab` | `"mantra"` | What a new tab opens when Zen would show its search box: `"mantra"` (the palette) or `"zen"` (Zen's search) |
+| `newTab` | `"mantra"` | Search UI for `⌘L` and for new tabs when Zen would show its search box |
 | `chains` | `{}` | Command chains, see Automation. At most 50 steps each. |
 | `quickmarks` | `{}` | Quickmarks by key: an address, or `{ name, urls, open }` with at most 20 addresses |
 | `rules` | `[]` | URL rules: `{ match, workspace }` or `{ match, container }`, at most 100 |

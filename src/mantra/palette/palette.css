@@ -96,6 +96,8 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
 #zl-pal.zl-clean .zp-prev { padding: 14px 16px; max-height: min(420px, 56vh); box-sizing: border-box; }
 #zl-pal.zl-clean .zp-sec { font-size: 11.5px; font-weight: 600; color: var(--zp-faint); padding: 10px 10px 4px; }
 #zl-pal.zl-clean .zp-row { gap: 11px; height: 40px; padding: 0 10px; box-sizing: border-box; border-radius: 8px; }
+#zl-pal.zl-clean[workspace-tree] .zp-row { padding-inline-start: calc(10px + var(--zp-indent, 0px)); }
+#zl-pal[workspace-tree] .zp-row.zp-unloaded:not(.cur) .zp-title { color: var(--zp-dim); }
 #zl-pal.zl-clean .zp-mark { margin-inline-end: -2px; }
 #zl-pal.zl-clean .zp-icon { width: 22px; height: 22px; border-radius: 6px; font-size: 13px; color: var(--zp-dim); }
 #zl-pal.zl-clean .zp-icon img { width: 18px; height: 18px; }
@@ -115,7 +117,6 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
 #zl-pal.zl-clean .zp-acc { color: var(--zp-faint); font-size: 12.5px; gap: 6px; }
 #zl-pal.zl-clean .zp-keys { display: flex; gap: 3px; }
 #zl-pal.zl-clean .zp-row:not(.cur) .zp-keys, #zl-pal.zl-clean .zp-row.cur:has(.zp-keys) .zp-type { display: none; }
-#zl-pal.zl-clean .zp-row:hover { background: var(--zp-hover); }
 #zl-pal.zl-clean .zp-row.cur { background: var(--zp-cur); }
 #zl-pal.zl-clean .zp-row.cur .zp-type { color: var(--zp-dim); }
 #zl-pal.zl-clean .zp-kind { display: none; }
@@ -214,6 +215,8 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
 .zl-terminal .k-link { color: light-dark(#007197, #7dcfff); }
 .zl-terminal .k-app { color: light-dark(#7847bd, #bb9af7); }
 .zl-terminal .zp-icon, .zl-terminal .zp-sub, .zl-terminal .zp-sec { display: none; }
+#zl-pal.zl-terminal[workspace-tree] .zp-row { padding-inline-start: calc(6px + var(--zp-indent, 0px)); }
+#zl-pal.zl-terminal[workspace-tree] .zp-sec { display: block; padding: 6px; color: var(--zp-dim); }
 .zl-terminal .zp-acc { color: var(--zp-dim); }
 .zl-terminal kbd { font: inherit; background: none; border: 0; padding: 0; color: light-dark(#b15c00, #ff9e64); }
 .zl-terminal .zp-acc kbd { color: var(--zp-dim); }
@@ -236,7 +239,7 @@ tab[zl-palette-target] > .tab-stack > .tab-background {
 .zl-terminal .zp-act.danger { color: light-dark(#c0304b, #f7768e); }
 .zl-terminal .zp-row.danger .zp-title { color: light-dark(#c0304b, #f7768e); }
 
-/* Marks for bulk actions (Tab, Shift-click, Cmd+A). The column shows only
+/* Marks for bulk actions (Tab, Shift-click, Cmd+Shift+A). The column shows only
    while something is marked. Not --zp-acc: Zen's accent can be too dark to
    read on the panel. */
 #zl-pal .zp-mark { display: none; flex: none; width: 14px; justify-content: center; font-size: 11px; font-weight: 700; color: transparent; }

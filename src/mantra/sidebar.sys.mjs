@@ -33,19 +33,6 @@ function isTab(el) {
   return el?.localName === "tab";
 }
 
-// Zen's own `visible` getter knows about collapsed folders, the active tab
-// they keep showing and split panes. The fallback walks up the folders.
-function shown(el) {
-  try {
-    if (typeof el.visible === "boolean") return el.visible;
-  } catch {}
-  if (el.hidden) return false;
-  for (let f = el.group; f?.isZenFolder; f = f.group) {
-    if (f.collapsed && !el.hasAttribute?.("folder-active")) return false;
-  }
-  return true;
-}
-
 // The element that shows a row's number: the tab's content box, or the
 // folder's label.
 function numberBox(el) {
@@ -261,16 +248,7 @@ export class BrowseMode {
   // essentials, pinned tabs and folders, then the other tabs. Tabs inside a
   // collapsed folder are left out, except the one Zen keeps showing.
   #computeRows() {
-    const win = this.#win;
-    const active = win.gZenWorkspaces?.activeWorkspace;
-    const tabs = Ops.visibleTabs(win).filter(shown);
-    const folders = [...win.gBrowser.tabContainer.querySelectorAll("zen-folder")].filter(f => {
-      const ws = f.getAttribute("zen-workspace-id");
-      return live(f) && (!active || !ws || ws === active) && shown(f);
-    });
-    const rows = [...tabs, ...folders];
-    rows.sort((a, b) => (a.compareDocumentPosition(b) & 4 /* FOLLOWING */ ? -1 : 1));
-    return rows;
+    return Ops.sidebarRows(this.#win);
   }
 
   // The row for a tab: the tab, or the collapsed folder it is in.

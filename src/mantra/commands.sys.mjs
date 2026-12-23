@@ -318,6 +318,17 @@ export function buildCommands(win, helpers) {
   const P = (id, label, group, extra = {}) => C(id, label, group, count => helpers.pageAction(id, count), extra);
   const has = id => () => !!win.document.getElementById(id);
 
+  // Match the controls Zen shows in the site information panel.
+  const developerModeForSite = () => {
+    const uri = gBrowser.currentURI;
+    if (!uri || (!uri.schemeIs("http") && !uri.schemeIs("https")) ||
+        !Services.prefs.getBoolPref("zen.browser-toolbar.enabled", false) ||
+        Services.prefs.getBoolPref("devtools.policy.disabled", false)) return null;
+    const toolbar = ChromeUtils.importESModule("resource:///modules/zen/browsertoolbar/ZenBrowserToolbar.sys.mjs");
+    if (typeof toolbar.setDeveloperModeAllowed !== "function") return null;
+    return toolbar.isLocalDevelopmentURI(uri) || toolbar.isDeveloperModeUnlocked() ? { toolbar, uri } : null;
+  };
+
   // Tasks: one row per tab with its memory and CPU, busiest first, then
   // Zen's own processes. Updates every 2 s while it is open.
   const openTasks = async () => {
@@ -1432,6 +1443,14 @@ export function buildCommands(win, helpers) {
     D("ui.compact", "Compact mode on or off", "View", "cmd_zenCompactModeToggle"),
     C("ui.fullscreen", "Full screen on or off", "View", () => (win.fullScreen = !win.fullScreen)),
     D("ui.themePicker", "Zen theme picker", "View", "cmd_zenOpenZenThemePicker"),
+    C("ui.developerMode", "Toggle Developer Mode", "View", () => {
+      const site = developerModeForSite();
+      if (!site) return;
+      const { toolbar, uri } = site;
+      const enabled = !toolbar.isDeveloperModeAllowed(uri);
+      toolbar.setDeveloperModeAllowed(uri, enabled);
+      toast(enabled ? "Developer Mode on for this site" : "Developer Mode off for this site");
+    }, { when: developerModeForSite, keywords: "dev mode devmode developermod developer toolbar localhost" }),
     C("mantra.cheatsheet", "Keyboard shortcuts", "View", () => helpers.cheatSheet(), { keywords: "cheat sheet help keys bindings" }),
     C("mantra.settings", "Settings", "View", () => helpers.settings(), { keywords: "preferences options customise customize configure" }),
     C("mantra.vim", "Vim layer on or off", "View", () => helpers.toggleVim()),

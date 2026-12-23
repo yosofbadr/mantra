@@ -32,6 +32,29 @@ export function visibleTabs(win) {
     live(t) && !t.hidden && !t.hasAttribute("zen-glance-tab") && !t.hasAttribute("zen-empty-tab"));
 }
 
+// Use Zen's visibility rules for collapsed folders, active tabs and splits.
+function sidebarRowShown(row) {
+  try {
+    if (typeof row.visible === "boolean") return row.visible;
+  } catch {}
+  if (row.hidden) return false;
+  for (let parent = row.group; parent?.isZenFolder; parent = parent.group) {
+    if (parent.collapsed && !row.hasAttribute?.("folder-active")) return false;
+  }
+  return true;
+}
+
+export function sidebarRows(win) {
+  const active = win.gZenWorkspaces?.activeWorkspace;
+  const tabs = visibleTabs(win).filter(sidebarRowShown);
+  const folders = [...win.gBrowser.tabContainer.querySelectorAll("zen-folder")].filter(folder => {
+    const workspace = folder.getAttribute("zen-workspace-id");
+    return live(folder) && (!active || !workspace || workspace === active) && sidebarRowShown(folder);
+  });
+  return [...tabs, ...folders].sort((a, b) =>
+    a.compareDocumentPosition(b) & win.Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+}
+
 // Every tab in the window, in every workspace.
 export function allTabs(win) {
   let all = null;

@@ -100,7 +100,7 @@ try:
 
     # B. Bulk stash from the palette: search, mark all, Stash.
     close_palette(); cmdk(); time.sleep(0.4); typ("@D1B"); time.sleep(0.4)
-    act("+" + META, "a", "-" + META); time.sleep(0.3)
+    act("+" + META, "+\ue008", "a", "-\ue008", "-" + META); time.sleep(0.3)
     cmdk(); time.sleep(0.4); acts = ex(state)["acts"] or []
     check("B bulk actions have Stash", any(a.startswith("Stash") for a in acts), acts)
     typ("Stash"); act(ENTER); time.sleep(1)

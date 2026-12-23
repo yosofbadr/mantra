@@ -25,7 +25,7 @@ def close_palette():
 def page(title):
     return f"data:text/html,<title>{title}</title>{title}"
 def mark_all():
-    act("+" + META, "a", "-" + META); time.sleep(0.3)
+    act("+" + META, "+\ue008", "a", "-\ue008", "-" + META); time.sleep(0.3)
 def cmd_z():
     act("+" + META, "z", "-" + META); time.sleep(1.2)
 def toast():

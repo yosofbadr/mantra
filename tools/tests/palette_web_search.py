@@ -3,7 +3,7 @@ A: two or more words where some only match as scattered letters: the web
    search is the first row, the loose hit comes after it.
 B: the current tab never sits above the web search, even on a full match.
 C: two words that both match a tab whole: the tab stays first.
-D: one word may match as scattered letters and still lead.
+D: a loose one-word match stays below the web search.
 E: history with every word matching still sits below the web search.
 F: one word that starts a site's name puts its history first.
 G: old search result pages are left out of the results.
@@ -58,7 +58,7 @@ await PlacesUtils.history.insertMany([
     check("C whole-word match stays first", r and r[0]["kind"] == "tab" and r[0]["title"] == "M4 Zebra notes" and r[0]["cur"], r[:3])
 
     r = rows("zbrn")
-    check("D one loose word still leads", r and r[0]["kind"] == "tab" and r[0]["title"] == "M4 Zebra notes", r[:3])
+    check("D one loose word still defaults to search", r and r[0]["kind"] == "web" and any(x["title"] == "M4 Zebra notes" for x in r[1:]), r[:3])
 
     r = rows("m6 how to fix")
     check("E history below the web search", r and r[0]["kind"] == "web" and any(x["title"] == "M6 how to fix the sink" for x in r[1:]), r[:3])
