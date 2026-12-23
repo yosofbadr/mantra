@@ -1,0 +1,17 @@
+{
+  "id": "mantra",
+  "name": "Mantra",
+  "description": "A command palette, keyboard chords and optional vim keys for Zen.",
+  "homepage": "https://github.com/yosofbadr/mantra",
+  "author": "yosofbadr",
+  "version": "0.1.0",
+  "createdAt": "2026-11-29",
+  "updatedAt": "2026-12-23",
+  "fork": ["zen"],
+  "scripts": {
+    "src/mantra/mantra.sys.mjs": {},
+    "src/mantra/mantra.uc.js": {
+      "include": ["chrome://browser/content/browser.xhtml"]
+    }
+  }
+}
