@@ -856,10 +856,15 @@
   }
 
   const duplicateListener = {
-    onLocationChange(browser, webProgress, _request, location) {
+    onLocationChange(browser, webProgress, _request, location, flags) {
       if (!webProgress?.isTopLevel) return;
       const tab = gBrowser.getTabForBrowser(browser);
       if (!tab || !freshTabs.has(tab)) return;
+      // A restored tab gets its address before SSTabRestoring fires.
+      if (flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SESSION_STORE) {
+        freshTabs.delete(tab);
+        return;
+      }
       if (!/^https?$/.test(location?.scheme ?? "")) return;
       freshTabs.delete(tab);
       if (Automation.placedByMantra(tab)) return;

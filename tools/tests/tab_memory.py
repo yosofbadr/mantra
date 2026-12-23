@@ -32,6 +32,7 @@ def hover(var, wait=1.4):
     ex(f"""const r = window.{var}.getBoundingClientRect();
 for (const dx of [30, 32]) window.synthesizeMouseEvent('mousemove', r.left + dx, r.top + r.height / 2, {{}}, {{ toWindow: true }});""")
     time.sleep(wait)
+    wait_until(f"const tip = document.getElementById('tabbrowser-tab-tooltip'); return tip.state === 'open' && tip.label === window.{var}.label", 3)
     return ex("""const tip = document.getElementById('tabbrowser-tab-tooltip'); const line = tip.querySelector('.mantra-tab-memory');
 const box = tip.getBoundingClientRect(), lb = line?.getBoundingClientRect();
 return { state: tip.state, label: tip.label, mem: line && !line.hidden ? line.textContent : null,
