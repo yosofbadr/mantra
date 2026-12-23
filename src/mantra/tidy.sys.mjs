@@ -75,12 +75,19 @@ export function restoreTabs(win, entries) {
   const { gBrowser } = win;
   const principal = win.E10SUtils.SERIALIZED_SYSTEMPRINCIPAL;
   const tabs = [];
+  // Tabs without a page of their own yet, like Firefox's session restore.
+  // About 20 times faster, but Zen sets no workspace on them, and the title
+  // has to be set by hand. Zen only takes it on a tab made without a label.
+  const workspace = win.gZenWorkspaces?.activeWorkspace;
+  const lazy = typeof gBrowser.setInitialTabTitle === "function";
   for (const entry of entries.filter(validEntry)) {
-    const tab = gBrowser.addTrustedTab("about:blank", { inBackground: true, skipAnimation: true });
+    const tab = gBrowser.addTrustedTab("about:blank", { inBackground: true, skipAnimation: true, createLazyBrowser: lazy, noInitialLabel: lazy });
+    if (lazy && workspace) tab.setAttribute("zen-workspace-id", workspace);
     win.SessionStore.setTabState(tab, JSON.stringify({
       entries: [{ url: entry.url, title: entry.title || entry.url, triggeringPrincipal_base64: principal }],
       index: 1,
     }));
+    if (lazy) gBrowser.setInitialTabTitle(tab, entry.title || entry.url);
     if (entry.pinned) gBrowser.pinTab(tab);
     tabs.push(tab);
   }

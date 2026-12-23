@@ -70,9 +70,10 @@ await PlacesUtils.history.insertMany(%s.map((url, i) => ({ url, title: 'M5 Flick
         act(ch); time.sleep(0.3)
     for _ in range(2):
         act("\ue003"); time.sleep(0.3)  # Backspace
+    still_open = pal_open()
     L = log()
     thumbs = [x["thumb"] for x in L if x["thumb"]]
-    check("B picture never empty", thumbs and all(t == "canvas" for t in thumbs), thumbs)
+    check("B picture never empty", thumbs and all(t == "canvas" for t in thumbs), [thumbs, L, still_open])
     close_all()
 
     # C: unloaded tab

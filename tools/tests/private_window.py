@@ -53,6 +53,10 @@ try:
     check("A the palette switches to a tab", ex("return gBrowser.selectedTab.label") == "PrivAlpha", [row, ex("return gBrowser.tabs.map(t => t.label)")])
     pick("@PrivBeta")
     pick(">Previous visited tab")
+    ex("mantra.run('find.tabs')"); time.sleep(0.8)
+    listed = [r["title"] if isinstance(r, dict) else r for r in ex(state)["rows"]]
+    check("A the tab list shows its tabs", all(any(t in str(r) for r in listed) for t in ("PrivAlpha", "PrivBeta")), listed)
+    for _ in range(3): act(ESC)
     check("B a picked tab isn't written to disk", on_disk("Priv") == [], on_disk("Priv"))
 
     offered = ex("return mantra.available()")

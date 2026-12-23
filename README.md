@@ -2,6 +2,8 @@
 
 A command palette, keyboard chords and optional vim keys for the [Zen browser](https://zen-browser.app). You don't need to know vim to use it.
 
+**0.1.0 is a beta.** One person has used it daily, on one Mac. Please [report what breaks](https://github.com/yosofbadr/mantra/issues): **Copy diagnostics** in the palette collects the details a report needs.
+
 ![The palette, open over a page, with results for tabs, commands and history](docs/images/palette.png)
 
 - **Palette** (`⌘K`). Find tabs in every workspace, commands, web apps, bookmarks, history and closed tabs in one list. `⌘T` and `⌘L` open the same box to search or type an address.

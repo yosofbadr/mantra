@@ -2,7 +2,7 @@
 
 ## 0.1.0 (2026-12-23)
 
-First public version.
+First public version, a beta.
 
 - Palette for tabs, commands, web apps, bookmarks, history and closed tabs, with filters, site search, split view from the search box, bulk actions, favorites and aliases
 - `⌘T` and `⌘L` search and address box
@@ -19,4 +19,5 @@ First public version.
 - **Copy diagnostics** for bug reports
 - Works with keyboard layouts other than US
 - Names and announcements for screen readers
+- Stays fast with 500 open tabs, checked by a test
 - Optional vim layer: Space as leader, scrolling, link hints, visual mode

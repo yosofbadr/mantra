@@ -1254,6 +1254,9 @@ class Palette {
     if (scope === "@") {
       const groups = [{ title: "Essentials", items: allTabs.filter(t => t.essential) }];
       for (const ws of Sources.workspaces(win)) groups.push({ title: ws.name, items: allTabs.filter(t => t.ws?.id === ws.id) });
+      // Zen gives no workspace to a tab an extension opens unloaded, or to
+      // any tab in a private window.
+      groups.push({ title: groups.length > 1 ? "No workspace" : "Tabs", items: allTabs.filter(t => !t.essential && !t.ws) });
       return groups.map(group => ({ title: group.title, items: group.items.map(t => this.#tabItem(t)) }));
     }
     if (scope === ">") {

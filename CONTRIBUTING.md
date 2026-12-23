@@ -39,7 +39,9 @@ python3 tools/run_tests.py palette  # tests with "palette" in the name
 
 CI runs `tools/check.sh`. It has no Zen, so run the browser tests yourself before you open a pull request and say which ones you ran.
 
-The tests press real keys in a real Zen through Marionette, Firefox's remote control. They never take focus, they block every address except your own computer, and they put your clipboard back. More windows finish sooner but load the computer. If a test fails, run it alone before you look for a bug.
+The tests press real keys in a real Zen through Marionette, Firefox's remote control. They never take focus, they block every address except your own computer, and they put your clipboard back. More windows finish sooner but load the computer. If a test fails, run it alone before you look for a bug. Tests that check copying can also fail if you copy something while they run.
+
+[`speed.py`](tools/tests/speed.py) opens 500 tabs and fails when opening a list takes more than 200 ms or a key takes more than 50 ms.
 
 To add a test, copy a short one such as [`palette_mouse.py`](tools/tests/palette_mouse.py). After an action, wait for its result with `wait_until` instead of a fixed pause.
 
