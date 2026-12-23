@@ -3,15 +3,15 @@ downloads, extensions, containers. Test profile only, runs in the background.
 Makes its own closed tab, a download from a data: URL (no network) and a
 container, and removes them at the end. Never picks "Open file" or "Show in
 Finder": those bring another app to the front."""
-import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import json, os, shutil, sys, tempfile; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
 
-SK = "key-extension@example.invalid"
+PROBE_ADDON = "mantra-probe@example.invalid"
 def aex(js):
     return m.cmd("WebDriver:ExecuteAsyncScript", {"script": "const done = arguments[arguments.length - 1];\n(async () => {" + js + "})().then(done, e => done('ERR ' + e));", "args": []})["value"]
-def sk_active():
+def probe_active():
     return aex(f"""const {{ AddonManager }} = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
-    return (await AddonManager.getAddonByID("{SK}"))?.isActive;""")
+    return (await AddonManager.getAddonByID("{PROBE_ADDON}"))?.isActive;""")
 
 TAB = ""; BACKSPACE = ""
 results = []
@@ -43,12 +43,15 @@ def cleanup():
     time.sleep(1)
 
 cleanup()
-key_extension(False); time.sleep(1)
+time.sleep(1); folder = None
 tabs_before = ex("return gBrowser.tabs.length")
 try:
     # A. Recently closed: "<" scope, reopen, main search, remove from list.
-    ex(f"const t = gBrowser.addTrustedTab('{page('ScopeClosed')}', {{inBackground: true}}); setTimeout(() => gBrowser.removeTab(t), 800);")
-    time.sleep(2)
+    ex(f"const t = gBrowser.addTrustedTab('{page('ScopeClosed')}', {{inBackground: true}}); window.probe = t;")
+    for _ in range(40):
+        if ex("return window.probe.label") == "ScopeClosed": break
+        time.sleep(0.25)
+    time.sleep(1); ex("gBrowser.removeTab(window.probe)"); time.sleep(1)
     cmdk(); time.sleep(0.4); typ("<"); typ("scopeclosed"); show("A closed scope:")
     check("A < lists the closed tab", "closed | ScopeClosed" in cur(), cur())
     shot("b2s-closed")
@@ -97,14 +100,21 @@ try:
     check("C row gone from the step", not any("mantra-probe" in r for r in ex(state)["rows"]), ex(state)["rows"][:2])
     close_palette()
 
-    # D. Extensions: turn an extension on and off from the step.
-    ex("mantra.run('find.extensions')"); time.sleep(1); typ("key extension"); show("D extensions:")
-    check("D extension listed as off", "Key extension" in cur() and cur().rstrip().endswith("off"), cur())
+    # D. Extensions: turn an empty probe extension off and on from the step.
+    folder = tempfile.mkdtemp(prefix="mantra-probe-")
+    with open(os.path.join(folder, "manifest.json"), "w") as f:
+        json.dump({"manifest_version": 2, "name": "Mantra probe", "version": "1",
+                   "browser_specific_settings": {"gecko": {"id": PROBE_ADDON}}}, f)
+    aex(f"""const {{ AddonManager }} = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+    const dir = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile); dir.initWithPath({json.dumps(folder)});
+    await AddonManager.installTemporaryAddon(dir);""")
+    ex("mantra.run('find.extensions')"); time.sleep(1); typ("mantra probe"); show("D extensions:")
+    check("D the extension is listed as on", "Mantra probe" in cur() and cur().rstrip().endswith("on"), cur())
     act(ENTER); time.sleep(1.5)
-    check("D Enter turns it on", sk_active() is True and cur().rstrip().endswith("on"), cur())
+    check("D Enter turns it off", probe_active() is False and cur().rstrip().endswith("off"), cur())
     shot("b2s-extensions")
     act(ENTER); time.sleep(1.5)
-    check("D Enter again turns it off", sk_active() is False, sk_active())
+    check("D Enter again turns it on", probe_active() is True, probe_active())
     close_palette()
 
     # E. Containers: a probe container, new tab in it.
@@ -126,6 +136,8 @@ try:
 finally:
     close_palette()
     cleanup()
-    key_extension(True)
-    print("extension on:", sk_active(), "| tabs before/after:", tabs_before, ex("return gBrowser.tabs.length"))
+    aex(f"""const {{ AddonManager }} = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+    await (await AddonManager.getAddonByID("{PROBE_ADDON}"))?.uninstall();""")
+    if folder: shutil.rmtree(folder, ignore_errors=True)
+    print("tabs before/after:", tabs_before, ex("return gBrowser.tabs.length"))
     print(f"{sum(results)}/{len(results)} passed")

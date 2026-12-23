@@ -5,7 +5,7 @@ on the first Esc.
 B: hints on a dense light page and a dense dark page, saved as screenshots
 (tools/shots/hints-light.png, hints-dark.png, hints-typed.png) to check by eye.
 Test profile only, runs in the background. Pages come from a local server on
-127.0.0.1. Turns other key extensions off while it runs and closes only its tabs."""
+127.0.0.1. Closes only its tabs."""
 import os, sys, tempfile, subprocess, socket
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
@@ -59,8 +59,8 @@ def focus_field(id):
     # Hints pick the field: eager is the first hint (a), plain the second (s).
     keys("f", "a" if id == "eager" else "s")
 
+page_keys_on()
 ex("window.__j1Sel = gBrowser.selectedTab")
-key_extension(False)
 try:
     open_page("esc.html", "J1")
     focus_field("eager")
@@ -90,6 +90,5 @@ finally:
     keys(ESC, wait=0.2)
     ex(f"for (const t of [...gBrowser.tabs]) if (t.label.startsWith('J1') || t.linkedBrowser.currentURI.spec.startsWith({json.dumps(BASE)})) gBrowser.removeTab(t)")
     ex("if (window.__j1Sel?.isConnected) gBrowser.selectedTab = window.__j1Sel")
-    key_extension(True)
     server.terminate()
     print(f"{sum(results)}/{len(results)} passed")

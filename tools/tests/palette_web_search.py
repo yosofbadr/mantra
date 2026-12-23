@@ -20,7 +20,7 @@ results = []
 def check(name, ok, detail=""):
     ok = bool(ok); results.append(ok)
     print(("PASS " if ok else "FAIL ") + name, "" if ok else detail, flush=True)
-def pal_open(): return ex("const p = document.getElementById('zl-pal'); return !!p && !p.hidden")
+def pal_open(): return ex("const p = document.getElementById('mantra-pal'); return !!p && !p.hidden")
 def close_all():
     for _ in range(4):
         if not pal_open(): return
@@ -29,7 +29,7 @@ def rows(text):
     close_all()
     ex("gBrowser.selectedBrowser.focus()"); time.sleep(0.2)
     cmdk(); time.sleep(0.5); act(*list(text)); time.sleep(0.8)
-    return ex("""return [...document.querySelectorAll('#zl-pal .zp-row')].map(r => ({
+    return ex("""return [...document.querySelectorAll('#mantra-pal .zp-row')].map(r => ({
   kind: [...r.querySelector('.zp-kind')?.classList ?? []].find(c => c.startsWith('k-'))?.slice(2),
   title: r.querySelector('.zp-title')?.textContent, cur: r.classList.contains('cur') }))""")
 def page(title): return "data:text/html," + f"<title>{title}</title><h1>{title}</h1>"
@@ -72,7 +72,7 @@ await PlacesUtils.history.insertMany([
     r = rows("zebra notes")
     before = ex("return gBrowser.tabs.length")
     act("+\ue008", "\ue007", "-\ue008"); time.sleep(1.0)
-    st = ex("return { n: gBrowser.tabs.length, url: gBrowser.selectedTab.linkedBrowser.currentURI.spec, pal: !document.getElementById('zl-pal').hidden }")
+    st = ex("return { n: gBrowser.tabs.length, url: gBrowser.selectedTab.linkedBrowser.currentURI.spec, pal: !document.getElementById('mantra-pal').hidden }")
     check("H Shift+Enter searches the web", r[0]["kind"] == "tab" and st["n"] == before + 1 and not st["pal"] and "zebra" in st["url"] and "notes" in st["url"], (st, r[:2]))
     if st["n"] == before + 1: ex("gBrowser.removeTab(gBrowser.selectedTab)")
 finally:

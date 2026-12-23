@@ -1,10 +1,9 @@
 """Command parity: steps in the palette (pick, ask, confirm with a tab
 list), bulk close and reopen, duplicates, folders, workspaces, split view.
-Test profile only. Turns other key extensions off while it runs."""
+Test profile only."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
 
-SK = "key-extension@example.invalid"
 TAB = ""; UP = ""; SHIFT = ""
 def leader(*keys):
     ex("gBrowser.selectedBrowser.focus()"); time.sleep(0.2)
@@ -42,7 +41,7 @@ def make_probe_folder():
 
 clear_test_tabs()
 make_probe_folder()
-key_extension(False); time.sleep(1.5)
+time.sleep(1.5)
 try:
     # A. Commands are searchable and a step command opens a step.
     cmdk(); time.sleep(0.3); typ(">sort tabs"); show("A palette >sort:")
@@ -65,7 +64,7 @@ try:
     act(ENTER); time.sleep(0.8)
     left = ex("return gBrowser.tabs.map(t => t.label)")
     check("B closed the others, kept the left-out tab", "Zz1" in left and "Zz2" not in left and "Zz3" not in left, left[-4:])
-    print("toast:", ex("return document.getElementById('zl-toast')?.textContent"))
+    print("toast:", ex("return document.getElementById('mantra-toast')?.textContent"))
     leader("b", "u"); time.sleep(1)
     left = ex("return gBrowser.tabs.map(t => t.label)")
     check("B one reopen restores the batch", "Zz2" in left and "Zz3" in left, left[-4:])
@@ -142,5 +141,4 @@ try:
 finally:
     act(ESC); act(ESC)
     clear_test_tabs()
-    key_extension(True)
     print(f"{sum(results)}/{len(results)} passed")

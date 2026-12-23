@@ -33,7 +33,7 @@ def wait_for(fn, timeout=4.0):
         if v: return v
         time.sleep(0.15)
     return fn()
-P = "const p = document.getElementById('zl-pal');"
+P = "const p = document.getElementById('mantra-pal');"
 def pal(js): return ex(P + js)
 def is_open(): return pal("return !!p && !p.hidden")
 def compact(): return pal("return p.hasAttribute('compact')")

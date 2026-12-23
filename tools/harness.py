@@ -11,7 +11,28 @@ sys.path.insert(0, HERE)
 import time, subprocess
 from mn import session
 m = session("chrome")
-def ex(js): return m.cmd("WebDriver:ExecuteScript", {"script": js, "args": []})["value"]
+def ex(js):
+    value = m.cmd("WebDriver:ExecuteScript", {"script": js, "args": []})["value"]
+    if "addTrustedTab(" in js: _wait_for_pages()
+    return value
+# Remembers the data: pages that tests open, so ex() can wait until they have
+# loaded. On a busy computer that takes much longer than a fixed pause.
+_WATCH_PAGES = """if (window.__testPages) return;
+window.__testPages = new Map();
+const open = gBrowser.addTrustedTab;
+gBrowser.addTrustedTab = function (url, options) {
+  const tab = open.call(this, url, options);
+  if (String(url).startsWith('data:') && !options?.createLazyBrowser) window.__testPages.set(tab, url);
+  return tab;
+};"""
+_LOADING = """for (const tab of window.__testPages.keys()) {
+  const page = tab.isConnected && !tab.hasAttribute('pending') ? tab.linkedBrowser : null;
+  if (!page || (page.currentURI?.spec !== 'about:blank' && !tab.hasAttribute('busy'))) window.__testPages.delete(tab);
+}
+return window.__testPages.size;"""
+def _wait_for_pages(timeout=20):
+    end = time.time() + timeout
+    while m.cmd("WebDriver:ExecuteScript", {"script": _LOADING, "args": []})["value"] and time.time() < end: time.sleep(0.05)
 def act(*steps, release=True):
     a = []
     for s in steps:
@@ -21,6 +42,7 @@ def act(*steps, release=True):
         else: a += [{"type":"keyDown","value":s},{"type":"keyUp","value":s}]
     m.cmd("WebDriver:PerformActions", {"actions":[{"type":"key","id":"kb","actions":a}]})
     if release: m.cmd("WebDriver:ReleaseActions", {})
+m.cmd("WebDriver:ExecuteScript", {"script": _WATCH_PAGES, "args": []})
 # Never bring the test window to the front: the user keeps working in other
 # apps. focusmanager.testmode (set in the test profile's user.js, and here
 # in case it is missing) makes the window act as focused so keys reach it.
@@ -53,26 +75,28 @@ def _guard_off():
     except Exception as e: print("network guard: couldn't restore proxy settings:", e)
 atexit.register(_guard_off)
 
-# Another key extension: off while a test runs, then back to how it was before. It is
-# retired in the test profile (disabled), so normally it stays off.
-SK_ID = "key-extension@example.invalid"
-_sk_before = []
+def wait_until(js, timeout=15):
+    """Waits for a script to return something true. Returns the last value."""
+    end = time.time() + timeout
+    while True:
+        value = ex(js)
+        if value or time.time() > end: return value
+        time.sleep(0.1)
+def wait_titles(*titles, timeout=15):
+    """Waits until a tab with each title exists in some workspace, so its page has loaded."""
+    return wait_until(f"const all = gZenWorkspaces.allStoredTabs.map(t => t.label); return {json.dumps(titles)}.every(t => all.includes(t))", timeout)
+
+def page_keys_on():
+    """Turns on the vim keys for pages, which are off by default."""
+    _aex("await ChromeUtils.importESModule('chrome://sine/content/mantra/config.sys.mjs').setConfigValue('vim', true)"); time.sleep(0.5)
 def _aex(js):
     return m.cmd("WebDriver:ExecuteAsyncScript", {"script": "const done = arguments[arguments.length - 1];\n(async () => {" + js + "})().then(done, e => done('ERR ' + e));", "args": []})["value"]
-def key_extension(on):
-    get = f"""const {{ AddonManager }} = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
-    const a = await AddonManager.getAddonByID("{SK_ID}");"""
-    if not on:
-        _sk_before.append(_aex(get + " return !!a && a.isActive;"))
-        _aex(get + " if (a) await a.disable();")
-    elif _sk_before and _sk_before[0] is True:
-        _aex(get + " if (a) await a.enable();")
 
 compact = "return document.documentElement.getAttribute('zen-compact-mode')"
 st = "return {chord: mantra.chordActive, tab: gBrowser.tabs.indexOf(gBrowser.selectedTab), focus: (document.commandDispatcher.focusedElement||document.activeElement)?.localName}"
 META=""; ESC=""; ENTER=""; DOWN=""
 def cmdk(): act("+"+META, "k", "-"+META)
-state = """const p = document.getElementById('zl-pal'); const f = document.commandDispatcher.focusedElement;
+state = """const p = document.getElementById('mantra-pal'); const f = document.commandDispatcher.focusedElement;
 return {open: p ? !p.hidden : null, cls: p?.className, focus: f?.className || f?.localName, value: p?.querySelector('.zp-input')?.value,
  rows: p ? [...p.querySelectorAll('.zp-row')].slice(0, 8).map(r => (r.classList.contains('cur') ? '>' : ' ') + r.querySelector('.zp-kind').textContent + ' | ' + r.querySelector('.zp-title').textContent + ' | ' + (r.querySelector('.zp-acc')?.textContent||'')) : [],
  secs: p ? [...p.querySelectorAll('.zp-sec')].map(s => s.textContent) : [], acts: p && !p.querySelector('.zp-acts').hidden ? [...p.querySelectorAll('.zp-act')].map(a => a.textContent) : null,

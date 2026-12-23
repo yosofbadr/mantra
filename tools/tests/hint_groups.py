@@ -50,8 +50,8 @@ def fresh():
         wait_for(lambda: sel() == "J2"); time.sleep(0.4)
         ex("gBrowser.selectedBrowser.focus()"); time.sleep(0.2)
 
+page_keys_on()
 ex("window.__j2Sel = gBrowser.selectedTab")
-key_extension(False)
 try:
     ex(f"gBrowser.selectedTab = gBrowser.addTrustedTab({json.dumps(BASE + '/page.html')})")
     wait_for(lambda: sel() == "J2"); time.sleep(0.5)
@@ -85,6 +85,5 @@ finally:
     keys(ESC, wait=0.2)
     ex(f"for (const t of [...gBrowser.tabs]) if (t.label.startsWith('J2') || t.linkedBrowser.currentURI.spec.startsWith({json.dumps(BASE)})) gBrowser.removeTab(t)")
     ex("if (window.__j2Sel?.isConnected) gBrowser.selectedTab = window.__j2Sel")
-    key_extension(True)
     server.terminate()
     print(f"{sum(results)}/{len(results)} passed")

@@ -28,7 +28,7 @@ def keys(*k, wait=0.35):
 def leader(*k, wait=0.6):
     act("+" + META, ".", "-" + META); time.sleep(0.25); keys(*k, wait=wait)
 SHIFT = ""; LEFT = ""; RIGHT = ""; UP = ""; DOWN_ = ""; TAB = ""
-CARD = "const r = document.getElementById('zl-arrange');"
+CARD = "const r = document.getElementById('mantra-arrange');"
 def card():
     return ex(CARD + """if (!r || r.hidden) return null;
       return { focused: document.activeElement === r, cells: r.hasAttribute('cells'), nope: r.hasAttribute('nope'),

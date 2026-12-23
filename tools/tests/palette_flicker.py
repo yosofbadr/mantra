@@ -15,7 +15,7 @@ results = []
 def check(name, ok, detail=""):
     ok = bool(ok); results.append(ok)
     print(("PASS " if ok else "FAIL ") + name, "" if ok else detail, flush=True)
-def pal_open(): return ex("const p = document.getElementById('zl-pal'); return !!p && !p.hidden")
+def pal_open(): return ex("const p = document.getElementById('mantra-pal'); return !!p && !p.hidden")
 def close_all():
     for _ in range(4):
         if not pal_open(): return
@@ -25,7 +25,7 @@ def page(title): return "data:text/html," + f"<title>{title}</title><h1>{title}<
 URLS = [f"https://m5-flicker.example/{n}" for n in range(6)]
 WATCH = """window.__m5log = [];
 window.__m5obs?.disconnect();
-const p = document.getElementById('zl-pal');
+const p = document.getElementById('mantra-pal');
 window.__m5obs = new MutationObserver(() => {
   const hist = p.querySelectorAll('.zp-row .zp-kind.k-hist, .zp-row .zp-kind.k-book').length;
   const t = p.querySelector('.zp-thumb');
@@ -48,7 +48,7 @@ await PlacesUtils.history.insertMany(%s.map((url, i) => ({ url, title: 'M5 Flick
 
     # A: history rows while typing
     cmdk(); time.sleep(0.5); act(*list("m5 fl")); time.sleep(1.0)
-    first = ex("return document.querySelectorAll('#zl-pal .zp-kind.k-hist').length")
+    first = ex("return document.querySelectorAll('#mantra-pal .zp-kind.k-hist').length")
     check("A history rows found", first >= 3, first)
     watch()
     for ch in "icker":
@@ -62,7 +62,7 @@ await PlacesUtils.history.insertMany(%s.map((url, i) => ({ url, title: 'M5 Flick
     # B: preview of a loaded tab
     ex("gBrowser.selectedBrowser.focus()"); time.sleep(0.2)
     cmdk(); time.sleep(0.5); act(*list("m5 loaded")); time.sleep(1.0)
-    top = ex("return document.querySelector('#zl-pal .zp-row.cur .zp-title')?.textContent")
+    top = ex("return document.querySelector('#mantra-pal .zp-row.cur .zp-title')?.textContent")
     check("B loaded tab picked", top == "M5 Loaded tab", top)
     time.sleep(5.5)  # past the 5 s picture cache
     watch()

@@ -2,13 +2,11 @@
 search across tabs, and the media list with play, pause, speed and seek.
 Test profile only, runs in the background. Pages come from a local server
 on 127.0.0.1, so nothing leaves the machine. The audio file is silence, so
-nothing is heard. Keeps the clipboard as it was, turns other key extensions off while
-it runs and closes only the tabs it opened."""
+nothing is heard. Keeps the clipboard as it was and closes only the tabs it opened."""
 import os, sys, tempfile, subprocess, socket, struct
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
 
-SK = "key-extension@example.invalid"
 def aex(js):
     return m.cmd("WebDriver:ExecuteAsyncScript", {"script": "const done = arguments[arguments.length - 1];\n(async () => {" + js + "})().then(done, e => done('ERR ' + e));", "args": []})["value"]
 
@@ -25,9 +23,9 @@ def close_palette():
     for _ in range(4): act(ESC)
     time.sleep(0.3)
 def toast():
-    return ex("const t = document.getElementById('zl-toast'); return t && !t.hidden ? t.textContent : ''")
+    return ex("const t = document.getElementById('mantra-toast'); return t && !t.hidden ? t.textContent : ''")
 def clear_toast():
-    ex("const t = document.getElementById('zl-toast'); if (t) t.hidden = true")
+    ex("const t = document.getElementById('mantra-toast'); if (t) t.hidden = true")
 def run(cid, wait=1.0):
     ex(f"mantra.run('{cid}')"); time.sleep(wait)
 def action(name, wait=1.0):
@@ -105,7 +103,7 @@ def cleanup():
     time.sleep(0.8)
 
 ex(f"window.__e1Clip = {CLIP}; window.__e1Sel = gBrowser.selectedTab")
-key_extension(False); time.sleep(1)
+time.sleep(1)
 try:
     for name in ["links", "outline", "text", "text2", "media"]: add(name)
     wait_for(lambda: all(any(l.startswith(p) for l in labels()) for p in ["E1 links", "E1 outline", "E1 text", "E1 second", "E1 media"]), 8)
@@ -213,6 +211,5 @@ finally:
     close_palette()
     cleanup()
     ex(f"{COPY}(window.__e1Clip ?? ''); if (window.__e1Sel?.isConnected) gBrowser.selectedTab = window.__e1Sel")
-    key_extension(True)
     server.terminate()
     print(f"{sum(results)}/{len(results)} passed")

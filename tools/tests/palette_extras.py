@@ -2,12 +2,10 @@
 the results, Cmd+Shift+Backspace deletes a history entry, favorites, reset
 ranking, aliases and keys set from the palette. Test profile only, runs in
 the background, no network (the history probe is a .invalid address that is
-never loaded). Keeps mantra.json and the clipboard as they were, turns
-other key extensions off while it runs and removes only what it made."""
+never loaded). Keeps mantra.json and the clipboard as they were and removes only what it made."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
 
-SK = "key-extension@example.invalid"
 def aex(js):
     return m.cmd("WebDriver:ExecuteAsyncScript", {"script": "const done = arguments[arguments.length - 1];\n(async () => {" + js + "})().then(done, e => done('ERR ' + e));", "args": []})["value"]
 
@@ -29,7 +27,7 @@ def search(text):
     return ex(state)
 def first(st): return st["rows"][0] if st["rows"] else ""
 def toast():
-    return ex("const t = document.getElementById('zl-toast'); return t && !t.hidden ? t.textContent : ''")
+    return ex("const t = document.getElementById('mantra-toast'); return t && !t.hidden ? t.textContent : ''")
 def action(name):
     cmdk(); time.sleep(0.4); typ(name); time.sleep(0.3); act(ENTER); time.sleep(0.8)
 def config(): return ex("return ChromeUtils.importESModule('chrome://sine/content/mantra/config.sys.mjs').getConfig()")
@@ -47,7 +45,7 @@ def tabs_now(): return ex("return gZenWorkspaces.allStoredTabs.filter(t => !t.ha
 cleanup()
 ex(f"window.__exClip = {CLIP}; window.__exSel = gBrowser.selectedTab")
 saved = aex("const C = ChromeUtils.importESModule('chrome://sine/content/mantra/config.sys.mjs'); try { return await IOUtils.readUTF8(C.configPath()); } catch { return null; }")
-key_extension(False); time.sleep(1)
+time.sleep(1)
 start = tabs_now()
 ex(f"""const add = t => gBrowser.addTrustedTab('data:text/html,<title>' + t + '</title>' + t, {{inBackground: true}});
 {PROBES}.forEach(add);""")
@@ -96,7 +94,7 @@ try:
     # The list has no section titles any more; the favorite is simply first.
     check("D favorite listed first", st["rows"] and "ExProbeB" in st["rows"][0], (st["secs"], st["rows"][:2]))
     check("D favorite not repeated under Recent tabs", sum("ExProbeB" in r for r in st["rows"]) == 1, st["rows"])
-    check("D star on the row", ex("return document.querySelector('#zl-pal .zp-row .zp-fav')?.textContent") == "★")
+    check("D star on the row", ex("return document.querySelector('#mantra-pal .zp-row .zp-fav')?.textContent") == "★")
     shot("b2x-favorites")
     search("exprobeb"); action("remove from fav")
     check("D favorite removed", not config()["favorites"], config()["favorites"])
@@ -147,7 +145,6 @@ finally:
         m.cmd("WebDriver:ExecuteAsyncScript", {"script": "const done = arguments[arguments.length - 1]; const C = ChromeUtils.importESModule('chrome://sine/content/mantra/config.sys.mjs'); IOUtils.writeUTF8(C.configPath(), arguments[0]).then(() => C.loadConfig()).then(() => done(1), e => done(String(e)));", "args": [saved]})
     cleanup()
     ex(f"{COPY}(window.__exClip ?? ''); if (window.__exSel?.isConnected) gBrowser.selectedTab = window.__exSel")
-    key_extension(True)
     end = tabs_now()
     print("config back:", aex("const C = ChromeUtils.importESModule('chrome://sine/content/mantra/config.sys.mjs'); try { return await IOUtils.readUTF8(C.configPath()); } catch { return null; }") == saved)
     print("tabs back to start:", end == start, "" if end == start else (start, end))

@@ -33,7 +33,7 @@ def wait_for(fn, timeout=4.0):
     return fn()
 def leader(*k, wait=0.6):
     act("+" + META, ".", "-" + META); time.sleep(0.25); keys(*k, wait=wait)
-def is_open(): return ex("const p = document.getElementById('zl-pal'); return !!p && !p.hidden")
+def is_open(): return ex("const p = document.getElementById('mantra-pal'); return !!p && !p.hidden")
 def close():
     for _ in range(4):
         if not is_open(): return
@@ -51,15 +51,16 @@ def page(title): return "data:text/html," + f"<title>{title}</title><h1>{title}<
 
 ex("window.__l1Sel = gBrowser.selectedTab")
 try:
-    for t in ("L1A", "L1B"):
+    # C and D only fill the list of tabs to pick from.
+    for t in ("L1D", "L1C", "L1A", "L1B"):
         ex(f"window.__l1{t[-1]} = gBrowser.addTrustedTab({json.dumps(page(t))})")
     ex("gBrowser.selectedTab = window.__l1A"); time.sleep(0.8)
     ex("gBrowser.selectedBrowser.focus()"); time.sleep(0.2)
 
     leader("w", "v", wait=0.8)
-    check("A w v with one tab asks for the other tab", is_open() and "beside" in ex("return document.querySelector('#zl-pal .zp-input').placeholder"),
-          ex("return document.querySelector('#zl-pal .zp-input')?.placeholder"))
-    ROWS = """return [...document.querySelectorAll('#zl-pal .zp-row')].map(r => ({ cur: r.classList.contains('cur'), marked: r.classList.contains('marked'), bg: getComputedStyle(r).backgroundColor }))"""
+    check("A w v with one tab asks for the other tab", is_open() and "beside" in ex("return document.querySelector('#mantra-pal .zp-input').placeholder"),
+          ex("return document.querySelector('#mantra-pal .zp-input')?.placeholder"))
+    ROWS = """return [...document.querySelectorAll('#mantra-pal .zp-row')].map(r => ({ cur: r.classList.contains('cur'), marked: r.classList.contains('marked'), bg: getComputedStyle(r).backgroundColor }))"""
     def shows_one(rows, at):
         others = [r["bg"] for i, r in enumerate(rows) if i != at]
         return len(rows) >= 2 and not any(r["marked"] for r in rows) and [r["cur"] for r in rows].index(True) == at and rows[at]["bg"] not in others
@@ -68,7 +69,7 @@ try:
     keys(DOWN)
     rows = ex(ROWS)
     check("A ↓ selects the next row", shows_one(rows, 1), rows)
-    ex("""const row = document.querySelectorAll('#zl-pal .zp-row')[0]; const b = row.getBoundingClientRect();
+    ex("""const row = document.querySelectorAll('#mantra-pal .zp-row')[0]; const b = row.getBoundingClientRect();
       row.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: b.left + 20, clientY: b.top + b.height / 2 }))"""); time.sleep(0.3)
     rows = ex(ROWS)
     check("A the mouse selects the row under it", shows_one(rows, 0), rows)
@@ -107,9 +108,9 @@ try:
 
     cmdk(); wait_for(is_open)
     typ(">split side by side", wait=0.6)
-    terms = ex("return [...document.querySelectorAll('#zl-pal .zp-prevbox dt')].map(d => d.textContent)")
+    terms = ex("return [...document.querySelectorAll('#mantra-pal .zp-prevbox dt')].map(d => d.textContent)")
     check("E command preview shows keys only", "Keys" in terms and "Used here" not in terms and "Id" not in terms and "Group" not in terms, terms)
-    desc = ex("return document.querySelector('#zl-pal .zp-prevbox .zp-pv-desc')?.textContent ?? ''")
+    desc = ex("return document.querySelector('#mantra-pal .zp-prevbox .zp-pv-desc')?.textContent ?? ''")
     check("E command preview says what the command does", len(desc) > 10, desc)
     shot("preview-command")
     close()
@@ -117,6 +118,6 @@ finally:
     close()
     unsplit()
     ex("gBrowser.clearMultiSelectedTabs?.()")
-    ex("for (const t of [...gBrowser.tabs]) if (/^L1[AB]$/.test(t.label)) gBrowser.removeTab(t)")
+    ex("for (const t of [...gBrowser.tabs]) if (/^L1[A-D]$/.test(t.label)) gBrowser.removeTab(t)")
     ex("if (window.__l1Sel?.isConnected) gBrowser.selectedTab = window.__l1Sel")
     print(f"{sum(results)}/{len(results)} passed")

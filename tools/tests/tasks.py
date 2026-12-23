@@ -22,14 +22,14 @@ def typ(text):
     m.cmd("WebDriver:ReleaseActions", {}); time.sleep(0.5)
 def meta(k):
     act("+" + META, k, "-" + META); time.sleep(0.5)
-def view(): return ex("""const p = document.getElementById('zl-pal');
+def view(): return ex("""const p = document.getElementById('mantra-pal');
 if (!p || p.hidden) return null;
 const rows = [...p.querySelectorAll('.zp-row')].map(r => ({ title: r.querySelector('.zp-title')?.textContent,
   stats: [...r.querySelectorAll('.zp-stat')].map(s => s.textContent), meter: !!r.querySelector('.zp-meter'), cur: r.classList.contains('cur') }));
 return { crumb: [...p.querySelectorAll('.zp-crumb')].map(c => c.textContent).join('>'), note: p.querySelector('.zp-note')?.hidden ? null : p.querySelector('.zp-note')?.textContent,
   secs: [...p.querySelectorAll('.zp-sec')].map(s => s.textContent), rows, foot: p.querySelector('.zp-foot')?.textContent,
   first: p.querySelector('.zp-row')?.dataset.stamp ?? null };""")
-def stamp(): ex("const r = document.querySelector('#zl-pal .zp-row'); if (r) r.dataset.stamp = 'old'")
+def stamp(): ex("const r = document.querySelector('#mantra-pal .zp-row'); if (r) r.dataset.stamp = 'old'")
 def rank(v, title):
     titles = [r["title"] for r in v["rows"]]
     return titles.index(title) if title in titles else 99
@@ -89,9 +89,9 @@ try:
 
     close_all()
     check("G Esc closes it", view() is None)
-    before = ex("return document.getElementById('zl-pal').querySelector('.zp-list').childElementCount")
+    before = ex("return document.getElementById('mantra-pal').querySelector('.zp-list').childElementCount")
     time.sleep(2.5)
-    check("G no redraw after close", ex("return document.getElementById('zl-pal').hidden"))
+    check("G no redraw after close", ex("return document.getElementById('mantra-pal').hidden"))
 finally:
     close_all()
     ex("for (const t of [...gBrowser.tabs]) if (t.label.startsWith('M9 ')) gBrowser.removeTab(t)")

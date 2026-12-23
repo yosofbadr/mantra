@@ -3,8 +3,7 @@ moving between pages, copying, zoom, pass-through, video speed, the page
 key menu, and the ⌘. p chords with vim off.
 Test profile only, runs in the background. Pages come from a local server
 on 127.0.0.1, so nothing leaves the machine. The audio file is silence and
-never plays. Keeps mantra.json and the clipboard as they were, turns
-other key extensions off while it runs and closes only the tabs it opened.
+never plays. Keeps mantra.json and the clipboard as they were and closes only the tabs it opened.
 
 Each test page writes its state into its title as JSON (scroll position,
 focus, the keys it saw, the selection, the audio speed), and the test reads
@@ -13,7 +12,6 @@ import os, sys, tempfile, subprocess, socket, struct
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
 
-SK = "key-extension@example.invalid"
 CTRL = ""; ALT = ""; BACKSPACE = ""
 def aex(js):
     return m.cmd("WebDriver:ExecuteAsyncScript", {"script": "const done = arguments[arguments.length - 1];\n(async () => {" + js + "})().then(done, e => done('ERR ' + e));", "args": []})["value"]
@@ -23,9 +21,9 @@ def check(name, ok, detail=""):
     ok = bool(ok); results.append(ok)
     print(("PASS " if ok else "FAIL ") + name, "" if ok else detail, flush=True)
 def toast():
-    return ex("const t = document.getElementById('zl-toast'); return t && !t.hidden ? t.textContent : ''")
+    return ex("const t = document.getElementById('mantra-toast'); return t && !t.hidden ? t.textContent : ''")
 def clear_toast():
-    ex("const t = document.getElementById('zl-toast'); if (t) t.hidden = true")
+    ex("const t = document.getElementById('mantra-toast'); if (t) t.hidden = true")
 def wait_for(fn, timeout=4.0):
     end = time.time() + timeout
     while time.time() < end:
@@ -58,8 +56,8 @@ def settle(value_fn, timeout=3.0):
         last = v; time.sleep(0.25)
     return value_fn()
 def menu():
-    return ex("""const m = document.getElementById('zl-menu');
-      return m && !m.hidden ? {title: m.querySelector('.zl-title')?.textContent, keys: [...m.querySelectorAll('.zl-entry kbd')].map(k => k.textContent)} : null""")
+    return ex("""const m = document.getElementById('mantra-menu');
+      return m && !m.hidden ? {title: m.querySelector('.mantra-title')?.textContent, keys: [...m.querySelectorAll('.mantra-entry kbd')].map(k => k.textContent)} : null""")
 def zoom(): return ex("return Math.round(ZoomManager.getZoomForBrowser(gBrowser.selectedBrowser) * 100)")
 def go_back(prefix):
     ex("gBrowser.goBack()"); wait_for(lambda: sel().startswith(prefix)); time.sleep(0.4)
@@ -124,7 +122,7 @@ def top():
 
 saved_config = aex(f"try {{ return await IOUtils.readUTF8({CONFIG}.configPath()); }} catch {{ return null; }}")
 ex(f"window.__h1Clip = {CLIP}; window.__h1Sel = gBrowser.selectedTab")
-key_extension(False); time.sleep(1)
+time.sleep(1)
 try:
     set_config("vim", True)
     add("main.html")
@@ -306,6 +304,5 @@ finally:
     else:
         aex(f"await IOUtils.writeUTF8({CONFIG}.configPath(), {json.dumps(saved_config)}); await {CONFIG}.loadConfig()")
     ex(f"{COPY}(window.__h1Clip ?? ''); if (window.__h1Sel?.isConnected) gBrowser.selectedTab = window.__h1Sel")
-    key_extension(True)
     server.terminate()
     print(f"{sum(results)}/{len(results)} passed")

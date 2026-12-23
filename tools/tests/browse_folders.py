@@ -25,15 +25,15 @@ def folder(): return ex("""const f = [...document.querySelectorAll('zen-folder, 
 return f ? { zen: !!f.isZenFolder, tag: f.localName, tabs: f.tabs.filter(t => !t.hasAttribute('zen-empty-tab')).map(t => t.label).sort() } : null""")
 def plain_groups(): return ex("return [...document.querySelectorAll('tab-group')].filter(g => g.label === 'M8 Folder' && !g.isZenFolder).length")
 def open_tabs(): return ex("return [...gBrowser.tabs].map(t => t.label).filter(l => l.startsWith('M8 ')).sort()")
-def card(): return ex("""const c = document.getElementById('zl-browse-confirm');
+def card(): return ex("""const c = document.getElementById('mantra-browse-confirm');
 if (!c || c.hidden) return null;
 const r = c.getBoundingClientRect(), side = document.getElementById('tabbrowser-tabs').getBoundingClientRect();
-return { title: c.querySelector('.zl-bp-title')?.textContent, opts: [...c.querySelectorAll('.zl-bc-opt')].map(o => o.textContent),
-  count: c.querySelector('.zl-bp-site')?.textContent,
-  cur: [...c.querySelectorAll('.zl-bc-opt')].findIndex(o => o.classList.contains('cur')),
+return { title: c.querySelector('.mantra-bp-title')?.textContent, opts: [...c.querySelectorAll('.mantra-bc-opt')].map(o => o.textContent),
+  count: c.querySelector('.mantra-bp-site')?.textContent,
+  cur: [...c.querySelectorAll('.mantra-bc-opt')].findIndex(o => o.classList.contains('cur')),
   beside: r.left >= side.right || r.right <= side.left,
-  preview: !!document.getElementById('zl-browse-preview') && !document.getElementById('zl-browse-preview').hidden };""")
-def toast(): return ex("return document.getElementById('zl-toast')?.textContent ?? ''")
+  preview: !!document.getElementById('mantra-browse-preview') && !document.getElementById('mantra-browse-preview').hidden };""")
+def toast(): return ex("return document.getElementById('mantra-toast')?.textContent ?? ''")
 def page(title): return "data:text/html," + f"<title>{title}</title><h1>{title}</h1>"
 def close_all():
     for _ in range(4):
@@ -103,7 +103,7 @@ return { outline: cs.outlineStyle, width: cs.outlineWidth, bg: cs.backgroundColo
 
     check("F browse to folder", browse_to_folder())
     keys("x", wait=0.4)
-    ex("[...document.querySelectorAll('#zl-browse-confirm .zl-bc-opt')].find(o => o.textContent.includes('keep')).click()"); time.sleep(1.0)
+    ex("[...document.querySelectorAll('#mantra-browse-confirm .mantra-bc-opt')].find(o => o.textContent.includes('keep')).click()"); time.sleep(1.0)
     check("F click keeps the tabs", folder() is None and open_tabs() == ["M8 a", "M8 b", "M8 outside"] and card() is None, (folder(), open_tabs()))
 finally:
     close_all()

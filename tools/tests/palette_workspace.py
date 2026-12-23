@@ -5,7 +5,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from harness import META, DOWN, ENTER, ESC, act, ex
+from harness import META, DOWN, ENTER, ESC, act, ex, wait_titles, wait_until
 from harness import _aex
 
 CONFIG = "ChromeUtils.importESModule('chrome://sine/content/mantra/config.sys.mjs')"
@@ -19,7 +19,7 @@ def check(label, ok, detail=""):
 
 
 def rows():
-    return ex("""const list = document.querySelector('#zl-pal .zp-list');
+    return ex("""const list = document.querySelector('#mantra-pal .zp-list');
       let section;
       const rows = {};
       for (const node of list.children) {
@@ -40,7 +40,7 @@ def choose(title):
     index = rows().get(title, {}).get("index")
     if index is None:
         return
-    selected = ex("return Number(document.querySelector('#zl-pal .zp-row.cur').dataset.index)")
+    selected = ex("return Number(document.querySelector('#mantra-pal .zp-row.cur').dataset.index)")
     up = "\ue013"
     step = DOWN if index >= selected else up
     act(*([step] * abs(index - selected)), ENTER)
@@ -58,20 +58,21 @@ try:
         gBrowser.addTrustedTab('about:blank', { inBackground: true, createLazyBrowser: true }));
       gBrowser.selectedTab = window.__m14Tabs[0];
       gBrowser.selectedBrowser.focus();""")
-    time.sleep(0.6)
+    wait_titles("M14 Ordinary", "M14 Pinned", "M14 Loaded", "M14 Unloaded"); time.sleep(0.6)
     ex("""const [ordinary, pin, a, b] = window.__m14Tabs;
       gBrowser.pinTab(pin);
       window.__m14Outer = gZenFolders.createFolder([a, b], { label: 'M14 Outer folder', renameFolder: false });
       window.__m14Inner = gZenFolders.createFolder([b], { label: 'M14 Inner folder', insertAfter: a, renameFolder: false });
       gBrowser.discardBrowser(b);
       window.__m14Inner.collapsed = true;""")
+    wait_until("return window.__m14Tabs[3].hasAttribute('pending')")
     time.sleep(0.3)
 
     act("+" + META, "t", "-" + META)
     time.sleep(0.2)
     act(DOWN)
     check("Opening the list selects the current tab and scrolls it into view", ex("""
-      const list = document.querySelector('#zl-pal .zp-list');
+      const list = document.querySelector('#mantra-pal .zp-list');
       const selected = list.querySelector('.zp-row.cur');
       const bounds = list.getBoundingClientRect(), row = selected.getBoundingClientRect();
       return selected.querySelector('.zp-title').textContent === 'M14 Ordinary' &&
@@ -109,10 +110,10 @@ try:
     check("The filter finds an unloaded tab in a collapsed folder without opening the folder",
           list(tree) == ["Unloaded"] and ex("return window.__m14Outer.collapsed"), tree)
     check("Filtered tabs show their folder path", ex("""
-      return document.querySelector('#zl-pal .zp-row.cur .zp-sub')?.textContent.includes('M14 Outer folder / M14 Inner folder');
+      return document.querySelector('#mantra-pal .zp-row.cur .zp-sub')?.textContent.includes('M14 Outer folder / M14 Inner folder');
     """))
 finally:
-    if ex("return document.querySelector('#zl-pal:not([hidden])') !== null"):
+    if ex("return document.querySelector('#mantra-pal:not([hidden])') !== null"):
         act(ESC); act(ESC); act(ESC)
     ex("""for (const t of [...(window.__m14Tabs ?? []), ...(window.__m14Fill ?? [])]) {
       if (t.isConnected) gBrowser.removeTab(t, { skipSessionStore: true });

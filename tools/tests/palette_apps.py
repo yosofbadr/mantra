@@ -18,12 +18,12 @@ results = []
 def check(name, ok, detail=""):
     ok = bool(ok); results.append(ok)
     print(("PASS " if ok else "FAIL ") + name, "" if ok else detail, flush=True)
-def view(): return ex("""const p = document.getElementById('zl-pal');
+def view(): return ex("""const p = document.getElementById('mantra-pal');
 if (!p || p.hidden) return null;
 return [...p.querySelectorAll('.zp-row')].map(r => ({ title: r.querySelector('.zp-title')?.textContent,
   sub: r.querySelector('.zp-sub')?.textContent ?? '', kind: r.querySelector('.zp-kind')?.textContent ?? '' }));""")
 def search(text):
-    ex(f"""const p = document.getElementById('zl-pal'); const i = p.querySelector('.zp-input');
+    ex(f"""const p = document.getElementById('mantra-pal'); const i = p.querySelector('.zp-input');
 i.value = {json.dumps(text)}; i.dispatchEvent(new Event('input', {{ bubbles: true }}));""")
     time.sleep(0.6)
     return view() or []
@@ -70,7 +70,7 @@ await PlacesUtils.history.insert({{ url: {json.dumps(NEW)}, visits: [{{ date: ne
     check("E the app row points at the open tab", rows and rows[0]["title"] == "Slack" and rows[0]["sub"].startswith("Open tab"), rows[:3])
     check("E the tab isn't listed again", "M10 Slack" not in titles(rows), titles(rows))
     act("+" + META, "k", "-" + META); time.sleep(0.4)
-    labels = ex("return [...document.querySelectorAll('#zl-pal .zp-act .zp-act-label')].map(n => n.textContent)")
+    labels = ex("return [...document.querySelectorAll('#mantra-pal .zp-act .zp-act-label')].map(n => n.textContent)")
     check("E its first action switches to the tab", labels and labels[0] == "Switch to tab", labels)
     act(ESC); time.sleep(0.3)
     ex("gBrowser.removeTab(window.__m10t)"); time.sleep(0.3)
@@ -79,7 +79,7 @@ await PlacesUtils.history.insert({{ url: {json.dumps(NEW)}, visits: [{{ date: ne
 
     rows = search("trello")
     act("+" + META, "k", "-" + META); time.sleep(0.4)
-    labels = ex("return [...document.querySelectorAll('#zl-pal .zp-act .zp-act-label')].map(n => n.textContent)")
+    labels = ex("return [...document.querySelectorAll('#mantra-pal .zp-act .zp-act-label')].map(n => n.textContent)")
     check("F it opens in a new tab", labels and labels[0] == "Open in new tab", labels)
     act(ESC); time.sleep(0.3)
 

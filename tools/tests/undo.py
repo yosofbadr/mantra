@@ -1,12 +1,10 @@
 """Undo: one undo for each bulk change. Bulk close (Cmd+Z in the
 palette), bulk move to a workspace, bulk pin, new folder, sort, close
 duplicates (across workspaces), and the undo command's label. Test profile
-only, runs in the background. Turns other key extensions off while it runs and
-removes only the tabs it made."""
+only, runs in the background and removes only the tabs it made."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
 
-SK = "key-extension@example.invalid"
 def aex(js):
     return m.cmd("WebDriver:ExecuteAsyncScript", {"script": "const done = arguments[arguments.length - 1];\n(async () => {" + js + "})().then(done, e => done('ERR ' + e));", "args": []})["value"]
 
@@ -29,7 +27,7 @@ def mark_all():
 def cmd_z():
     act("+" + META, "z", "-" + META); time.sleep(1.2)
 def toast():
-    return ex("const t = document.getElementById('zl-toast'); return t && !t.hidden ? t.textContent : ''")
+    return ex("const t = document.getElementById('mantra-toast'); return t && !t.hidden ? t.textContent : ''")
 def undo_cmd():
     ex("mantra.run('mantra.undo')"); time.sleep(1.5)
 
@@ -45,12 +43,12 @@ def cleanup():
     gBrowser.removeTabs(gZenWorkspaces.allStoredTabs.filter(t => {PROBES}.includes(t.label)));"""); time.sleep(1.5)
 
 cleanup()
-key_extension(False); time.sleep(1)
+time.sleep(1)
 start = layout()
 ws_start = ex("return gZenWorkspaces.activeWorkspace")
 ex(f"""const add = t => gBrowser.addTrustedTab('data:text/html,<title>' + t + '</title>' + t, {{inBackground: true}});
 add('UndoProbeA'); add('UndoProbeB'); add('UndoProbeC');""")
-time.sleep(1.5)
+wait_titles("UndoProbeA", "UndoProbeB", "UndoProbeC"); time.sleep(1)
 try:
     base = layout()
 
@@ -137,7 +135,6 @@ try:
 finally:
     close_palette()
     cleanup()
-    key_extension(True)
     end = layout()
     print("layout back to start:", end == start, "" if end == start else (start, end))
     print(f"{sum(results)}/{len(results)} passed")

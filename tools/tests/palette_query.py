@@ -1,12 +1,10 @@
 """Query syntax: calculator, Quick Split (a | b, a - b, | a), +site for
 Glance, and quicklinks (bookmark keywords with %s and {clipboard}, engine
 aliases). Test profile only, runs in the background, no network: every page
-is a data: or about: page, and no row that would search the web is run.
-Turns other key extensions off while it runs and removes only what it made."""
+is a data: or about: page, and no row that would search the web is run and removes only what it made."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
 
-SK = "key-extension@example.invalid"
 def aex(js):
     return m.cmd("WebDriver:ExecuteAsyncScript", {"script": "const done = arguments[arguments.length - 1];\n(async () => {" + js + "})().then(done, e => done('ERR ' + e));", "args": []})["value"]
 
@@ -27,7 +25,7 @@ def search(text):
     return ex(state)
 def first(st): return st["rows"][0] if st["rows"] else ""
 def toast():
-    return ex("const t = document.getElementById('zl-toast'); return t && !t.hidden ? t.textContent : ''")
+    return ex("const t = document.getElementById('mantra-toast'); return t && !t.hidden ? t.textContent : ''")
 def split_of(label):
     return ex(f"""const t = gBrowser.tabs.find(t => t.label === '{label}'); const d = gZenViewSplitter._data?.find(d => d.tabs.includes(t));
     return d ? {{ type: d.gridType, tabs: d.tabs.map(t => t.label) }} : null""")
@@ -48,7 +46,7 @@ CLIP_SAVE = "window.__qsClip = ChromeUtils.importESModule('chrome://sine/content
 CLIP_BACK = "ChromeUtils.importESModule('chrome://sine/content/mantra/palette/sources.sys.mjs').copy(window.__qsClip ?? '')"
 cleanup()
 ex(CLIP_SAVE)
-key_extension(False); time.sleep(1)
+time.sleep(1)
 start = tabs_now()
 sel_start = ex("window.__qsSel = gBrowser.selectedTab; return gBrowser.selectedTab.label")
 ex(f"""const add = t => gBrowser.addTrustedTab('data:text/html,<title>' + t + '</title>' + t, {{inBackground: true}});
@@ -131,7 +129,7 @@ try:
     st = search("mqk")
     check("G keyword alone offers the search", "link | Search Mantra kw test" in first(st), first(st))
     act(ENTER); time.sleep(0.5)
-    chip = ex("const c = document.querySelector('#zl-pal .zp-scope'); return c.hidden ? '' : c.textContent")
+    chip = ex("const c = document.querySelector('#mantra-pal .zp-scope'); return c.hidden ? '' : c.textContent")
     check("G Enter turns the keyword into a chip", chip == "Mantra kw test" and ex(state)["value"] == "", (chip, ex(state)["value"]))
 
     # H. {clipboard}.
@@ -146,8 +144,8 @@ try:
     # I. Engine alias without "@", and completion. Not run: it would search the web.
     st = search("ddg kittens")
     check("I engine alias row", any("Search DuckDuckGo for \"kittens\"" in r for r in st["rows"]), st["rows"])
-    st = search("wiki")
-    check("I completes a keyword", "Search Wikipedia" in first(st), st["rows"])
+    st = search("redd")
+    check("I completes a keyword", "Search Reddit" in first(st), st["rows"])
 
     # J. Terminal theme screenshot.
     ex("mantra.run('mantra.theme')"); time.sleep(0.5)
@@ -160,7 +158,6 @@ finally:
     cleanup()
     ex("if (window.__qsSel?.isConnected) gBrowser.selectedTab = window.__qsSel")
     ex(CLIP_BACK)
-    key_extension(True)
     end = tabs_now()
     print("tabs back to start:", end == start, "" if end == start else (start, end))
     print(f"{sum(results)}/{len(results)} passed")

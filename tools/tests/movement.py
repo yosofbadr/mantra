@@ -2,12 +2,10 @@
 then go to the last used or parent tab, and normal-mode keys of the vim
 layer in pages and in the browser UI. Test profile only, runs in the
 background, no network (probe tabs are data: pages). Keeps mantra.json and
-the saved Harpoon and marks as they were, turns other key extensions off while it runs
-and closes only the tabs it opened."""
+the saved Harpoon and marks as they were and closes only the tabs it opened."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
 
-SK = "key-extension@example.invalid"
 def aex(js):
     return m.cmd("WebDriver:ExecuteAsyncScript", {"script": "const done = arguments[arguments.length - 1];\n(async () => {" + js + "})().then(done, e => done('ERR ' + e));", "args": []})["value"]
 
@@ -25,7 +23,7 @@ def close_palette():
     for _ in range(4): act(ESC)
     time.sleep(0.3)
 def toast():
-    return ex("const t = document.getElementById('zl-toast'); return t && !t.hidden ? t.textContent : ''")
+    return ex("const t = document.getElementById('mantra-toast'); return t && !t.hidden ? t.textContent : ''")
 def run(cid, wait=0.6):
     ex(f"mantra.run('{cid}')"); time.sleep(wait)
 def sel(): return ex("return gBrowser.selectedTab.label")
@@ -60,7 +58,7 @@ def cleanup():
 saved_config = aex(f"try {{ return await IOUtils.readUTF8({CONFIG}.configPath()); }} catch {{ return null; }}")
 saved_state = ex(f"const S = {STORE}; return {{harpoon: S.get('harpoon'), marks: S.get('marks')}}")
 ex("window.__c1sel = gBrowser.selectedTab; window.__c1tabs = []")
-key_extension(False); time.sleep(1)
+time.sleep(1)
 try:
     ex(f"const S = {STORE}; S.set('harpoon', undefined); S.set('marks', undefined)")
     set_config("vim", True)
@@ -232,5 +230,4 @@ finally:
     else:
         aex(f"await IOUtils.writeUTF8({CONFIG}.configPath(), {json.dumps(saved_config)}); await {CONFIG}.loadConfig()")
     ex("if (window.__c1sel?.isConnected) gBrowser.selectedTab = window.__c1sel")
-    key_extension(True)
     print(f"{sum(results)}/{len(results)} passed")

@@ -31,6 +31,12 @@ JS = """const done = arguments[arguments.length - 1];
   return out;
 })().then(done, e => done("ERR " + e));"""
 
-m = session("chrome")
-for line in m.cmd("WebDriver:ExecuteAsyncScript", {"script": JS % json.dumps(ENGINES), "args": []})["value"]:
-    print(line)
+def main():
+    m = session("chrome")
+    for line in m.cmd("WebDriver:ExecuteAsyncScript", {"script": JS % json.dumps(ENGINES), "args": []})["value"]:
+        print(line)
+    m.cmd("WebDriver:DeleteSession")
+    m.s.close()
+
+
+if __name__ == "__main__": main()

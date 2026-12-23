@@ -25,9 +25,9 @@ def keys(*k, wait=0.4):
     act(*k); time.sleep(wait)
 def leader(*k, wait=0.6):
     act("+" + META, ".", "-" + META); time.sleep(0.25); keys(*k, wait=wait)
-def card_open(): return ex("const p = document.getElementById('zl-settings'); return !!p && !p.hidden")
-def pal_open(): return ex("const p = document.getElementById('zl-pal'); return !!p && !p.hidden")
-CARD = """const r = document.getElementById('zl-settings');
+def card_open(): return ex("const p = document.getElementById('mantra-settings'); return !!p && !p.hidden")
+def pal_open(): return ex("const p = document.getElementById('mantra-pal'); return !!p && !p.hidden")
+CARD = """const r = document.getElementById('mantra-settings');
 const c = r.querySelector('.zs-card').getBoundingClientRect();
 const rows = [...r.querySelectorAll('.zs-row')].map(x => ({ name: x.dataset.name, label: x.querySelector('.zs-label').textContent, value: x.querySelector('.zs-value').textContent, data: x.dataset.value, cur: x.classList.contains('cur') }));
 return { cx: Math.round(c.left + c.width / 2), cy: Math.round(c.top + c.height / 2), w: innerWidth, h: innerHeight, cls: r.className,
@@ -67,7 +67,7 @@ try:
     check("A sections", s["sections"] == ["Keys", "Look", "Search shows", "Tabs", "Snapshots", "More"], s["sections"])
     check("A shows current values", row("leader")["value"] == "⌘." and row("vim")["data"] == str(cfg()["vim"]).lower(), (row("leader"), row("vim")))
     check("A first row picked, with its description", s["cur"] == "vim" and "Space" in s["about"] and s["fallback"] == "Default: Off", s)
-    check("A card has focus", ex("return document.getElementById('zl-settings').contains(document.commandDispatcher.focusedElement)"))
+    check("A card has focus", ex("return document.getElementById('mantra-settings').contains(document.commandDispatcher.focusedElement)"))
     shot("settings")
 
     go("menuDelay")
@@ -104,10 +104,10 @@ try:
     # D: theme
     go("theme")
     keys(ENTER, wait=0.6)
-    check("D theme row restyles the card", card()["cls"] == "zl-terminal" and cfg()["theme"] == "terminal", card()["cls"])
+    check("D theme row restyles the card", card()["cls"] == "mantra-terminal" and cfg()["theme"] == "terminal", card()["cls"])
     shot("settings-terminal")
     keys(BKSP, wait=0.6)
-    check("D ⌫ back to clean", card()["cls"] == "zl-clean" and cfg()["theme"] == "clean")
+    check("D ⌫ back to clean", card()["cls"] == "mantra-clean" and cfg()["theme"] == "clean")
 
     # E: tab numbers
     go("tabNumbers")
@@ -131,7 +131,7 @@ try:
     # F: palette and focus
     ex("gBrowser.selectedBrowser.focus()"); time.sleep(0.3)
     cmdk(); time.sleep(0.6); act(*list("preferences")); time.sleep(0.8)
-    title = ex("return document.querySelector('#zl-pal .zp-row.cur .zp-title')?.textContent ?? ''")
+    title = ex("return document.querySelector('#mantra-pal .zp-row.cur .zp-title')?.textContent ?? ''")
     check("F 'preferences' finds Settings", title == "Settings", title)
     keys(ENTER, wait=0.8)
     check("F Enter opens the card", card_open() and not pal_open())

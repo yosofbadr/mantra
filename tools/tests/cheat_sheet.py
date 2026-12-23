@@ -22,13 +22,13 @@ def typ(text, wait=0.5):
     act(*list(text)); time.sleep(wait)
 def leader(*k, wait=0.6):
     act("+" + META, ".", "-" + META); time.sleep(0.25); keys(*k, wait=wait)
-def pal_open(): return ex("const p = document.getElementById('zl-pal'); return !!p && !p.hidden")
-def sheet_open(): return ex("const p = document.getElementById('zl-cheat'); return !!p && !p.hidden")
+def pal_open(): return ex("const p = document.getElementById('mantra-pal'); return !!p && !p.hidden")
+def sheet_open(): return ex("const p = document.getElementById('mantra-cheat'); return !!p && !p.hidden")
 def close_all():
     for _ in range(4):
         if not pal_open() and not sheet_open(): return
         keys(ESC, wait=0.2)
-SHEET = """const r = document.getElementById('zl-cheat');
+SHEET = """const r = document.getElementById('mantra-cheat');
 const card = r.querySelector('.zc-card').getBoundingClientRect();
 const vis = el => !el.hidden && !el.closest('[hidden]');
 const sections = [...r.querySelectorAll('.zc-section')].filter(vis).map(s => s.querySelector('.zc-section-title > span').textContent);
@@ -41,6 +41,7 @@ def sheet(): return ex(SHEET)
 def page(title): return "data:text/html," + f"<title>{title}</title><h1>{title}</h1>" + "<p>x</p>" * 80
 
 CFG = "const C = ChromeUtils.importESModule('chrome://sine/content/mantra/config.sys.mjs');"
+page_keys_on()
 ex("window.__m1Sel = gBrowser.selectedTab")
 try:
     ex(f"window.__m1A = gBrowser.addTrustedTab({json.dumps(page('M1A'))})")
@@ -75,7 +76,7 @@ try:
     check("C the page has focus again", ex("return document.commandDispatcher.focusedElement === null || document.activeElement === gBrowser.selectedBrowser"))
 
     cmdk(); time.sleep(0.6); typ("cheat", wait=0.8)
-    title = ex("return document.querySelector('#zl-pal .zp-row.cur .zp-title')?.textContent ?? ''")
+    title = ex("return document.querySelector('#mantra-pal .zp-row.cur .zp-title')?.textContent ?? ''")
     check("D 'cheat' finds Keyboard shortcuts", title == "Keyboard shortcuts", title)
     keys(ENTER, wait=0.8)
     check("D Enter opens the sheet", sheet_open() and not pal_open())
@@ -88,7 +89,7 @@ try:
     close_all()
 
     cmdk(); time.sleep(0.7)
-    box = ex("""const b = document.querySelector('#zl-pal .zp-box').getBoundingClientRect();
+    box = ex("""const b = document.querySelector('#mantra-pal .zp-box').getBoundingClientRect();
 return { cx: Math.round(b.left + b.width / 2), top: Math.round(b.top), w: innerWidth, h: innerHeight };""")
     check("F palette centred on the window", abs(box["cx"] - box["w"] / 2) <= 2, box)
     check("F palette about 22% from the top", abs(box["top"] - 0.22 * box["h"]) <= 3, box)

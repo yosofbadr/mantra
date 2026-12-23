@@ -2,13 +2,11 @@
 sessions, snapshots, sort and group previews, and the duplicate notice.
 Test profile only, runs in the background. Pages come from data: URLs and
 a local server on 127.0.0.1, so nothing leaves the machine. Keeps
-mantra.json and the saved stash, sessions and snapshots as they were, turns
-other key extensions off while it runs and closes only the tabs it opened."""
+mantra.json and the saved stash, sessions and snapshots as they were and closes only the tabs it opened."""
 import os, sys, tempfile, subprocess, socket
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
 
-SK = "key-extension@example.invalid"
 def aex(js):
     return m.cmd("WebDriver:ExecuteAsyncScript", {"script": "const done = arguments[arguments.length - 1];\n(async () => {" + js + "})().then(done, e => done('ERR ' + e));", "args": []})["value"]
 
@@ -25,9 +23,9 @@ def close_palette():
     for _ in range(4): act(ESC)
     time.sleep(0.3)
 def toast():
-    return ex("const t = document.getElementById('zl-toast'); return t && !t.hidden ? t.textContent : ''")
+    return ex("const t = document.getElementById('mantra-toast'); return t && !t.hidden ? t.textContent : ''")
 def clear_toast():
-    ex("const t = document.getElementById('zl-toast'); if (t) t.hidden = true")
+    ex("const t = document.getElementById('mantra-toast'); if (t) t.hidden = true")
 def run(cid, wait=0.8):
     ex(f"mantra.run('{cid}')"); time.sleep(wait)
 def action(name):
@@ -73,7 +71,7 @@ saved_config = aex(f"try {{ return await IOUtils.readUTF8({CONFIG}.configPath())
 saved_state = ex(f"const S = {STORE}; return {{{', '.join(f'{k}: S.get({json.dumps(k)})' for k in KEYS)}}}")
 ws_start = ex("return gZenWorkspaces.activeWorkspace")
 ex("window.__d1sel = gBrowser.selectedTab")
-key_extension(False); time.sleep(1)
+time.sleep(1)
 try:
     ex(f"const S = {STORE}; " + " ".join(f"S.set({json.dumps(k)}, undefined);" for k in KEYS))
     set_config("duplicates", "notify")
@@ -197,7 +195,9 @@ try:
     run("session.snapshots")
     check("J list has the snapshot", len(rows()) >= 1 and "Today" in rows()[0], rows())
     act(ENTER); time.sleep(0.8)
-    names = ex("return gZenWorkspaces.getWorkspaces().map(w => w.name)")
+    # A snapshot leaves out workspaces without tabs.
+    names = ex("""return gZenWorkspaces.getWorkspaces().filter(w => gZenWorkspaces.allStoredTabs.some(t =>
+      !t.hasAttribute('zen-empty-tab') && t.getAttribute('zen-workspace-id') === w.uuid)).map(w => w.name)""")
     check("J workspace step lists the workspaces", ex(state)["open"] and all(any(f"| {n} |" in r for r in rows()) for n in names[:3]), (rows(), names))
     close_palette()
     snaps = aex(f"""const T = {TIDY}; T.scheduleSnapshots({{minutes: 5, keep: 3}}); return T.snapshots().length""")
@@ -235,6 +235,5 @@ finally:
     aex(f"const c = {CONFIG}.getConfig(); {TIDY}.scheduleSnapshots({{minutes: c.snapshotMinutes, keep: c.snapshots}})")
     ex(f"if (gZenWorkspaces.activeWorkspace !== {json.dumps(ws_start)}) gZenWorkspaces.changeWorkspaceWithID({json.dumps(ws_start)})")
     ex("if (window.__d1sel?.isConnected) gBrowser.selectedTab = window.__d1sel")
-    key_extension(True)
     server.terminate()
     print(f"\n{sum(results)}/{len(results)} passed")

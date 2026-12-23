@@ -21,8 +21,8 @@ def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name, "" if ok else detail, flush=True)
 def keys(*k, wait=0.4):
     act(*k); time.sleep(wait)
-def pal_open(): return ex("const p = document.getElementById('zl-pal'); return !!p && !p.hidden")
-def card_open(): return ex("const p = document.getElementById('zl-settings'); return !!p && !p.hidden")
+def pal_open(): return ex("const p = document.getElementById('mantra-pal'); return !!p && !p.hidden")
+def card_open(): return ex("const p = document.getElementById('mantra-settings'); return !!p && !p.hidden")
 def close_all():
     for _ in range(4):
         if not pal_open() and not card_open(): return
@@ -34,10 +34,10 @@ def rows(text):
     close_all()
     ex("gBrowser.selectedBrowser.focus()"); time.sleep(0.2)
     cmdk(); time.sleep(0.5); act(*list(text)); time.sleep(0.9)
-    return ex("""return [...document.querySelectorAll('#zl-pal .zp-row')].map(r => ({
+    return ex("""return [...document.querySelectorAll('#mantra-pal .zp-row')].map(r => ({
   kind: [...r.querySelector('.zp-kind')?.classList ?? []].find(c => c.startsWith('k-'))?.slice(2),
   title: r.querySelector('.zp-title')?.textContent }))""")
-CARD = """return [...document.querySelectorAll('#zl-settings .zs-row')].map(x => ({ name: x.dataset.name,
+CARD = """return [...document.querySelectorAll('#mantra-settings .zs-row')].map(x => ({ name: x.dataset.name,
   label: x.querySelector('.zs-label').textContent, data: x.dataset.value, cur: x.classList.contains('cur') }))"""
 def card(): return ex(CARD)
 def go(name):

@@ -33,7 +33,7 @@ def query(text):
 
 
 def rows():
-    return ex("""return [...document.querySelectorAll('#zl-pal:not([hidden]) .zp-row')].map(row => ({
+    return ex("""return [...document.querySelectorAll('#mantra-pal:not([hidden]) .zp-row')].map(row => ({
       title: row.querySelector('.zp-title').textContent,
       kind: row.querySelector('.zp-kind').textContent,
       selected: row.classList.contains('cur'),
@@ -46,7 +46,7 @@ def selected():
 
 def close_search():
     for _ in range(5):
-        if not ex("""return document.querySelector('#zl-pal:not([hidden])') !== null || gURLBar.focused;"""):
+        if not ex("""return document.querySelector('#mantra-pal:not([hidden])') !== null || gURLBar.focused;"""):
             break
         act(ESC)
         time.sleep(0.05)
@@ -72,7 +72,7 @@ try:
     query("qzb")
     press("a")
     check("Cmd+A selects the whole query and leaves the tabs unmarked", ex("""
-      const p = document.getElementById('zl-pal');
+      const p = document.getElementById('mantra-pal');
       const input = p.querySelector('.zp-input');
       return [input.selectionStart, input.selectionEnd, p.querySelectorAll('.zp-row.marked').length];
     """), [0, 3, 0])
@@ -122,7 +122,7 @@ try:
     ex("gBrowser.selectedTab = window.__m13Tabs[0]; gBrowser.selectedBrowser.focus()")
     before = ex("return gBrowser.tabs.length")
     press("l")
-    opened = ex("return document.getElementById('zl-pal')?.hidden === false")
+    opened = wait_until("return document.getElementById('mantra-pal')?.hidden === false", 3)
     check("Cmd+L opens Mantra", opened, True)
     if opened:
         press("a")
@@ -136,7 +136,7 @@ try:
     _aex(f"await {CONFIG}.setConfigValue('newTab', 'zen')")
     press("l")
     check("The Zen setting restores its location bar", ex("""
-      return [gURLBar.focused, document.getElementById('zl-pal')?.hidden];
+      return [gURLBar.focused, document.getElementById('mantra-pal')?.hidden];
     """), [True, True])
 finally:
     close_search()

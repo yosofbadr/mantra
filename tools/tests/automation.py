@@ -3,13 +3,11 @@
 (workspace and container). Test profile only, runs in the background, and
 the harness blocks every request that isn't to 127.0.0.1. Pages come from a
 local server. Keeps mantra.json and the clipboard as they were, removes the
-container, folder and workspace it makes, turns other key extensions off while it
-runs and closes only the tabs it opened."""
+container, folder and workspace it makes and closes only the tabs it opened."""
 import os, sys, tempfile, subprocess, socket
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
 
-SK = "key-extension@example.invalid"
 def aex(js):
     return m.cmd("WebDriver:ExecuteAsyncScript", {"script": "const done = arguments[arguments.length - 1];\n(async () => {" + js + "})().then(done, e => done('ERR ' + e));", "args": []})["value"]
 
@@ -28,12 +26,12 @@ def close_palette():
 # A toast hides after 2 s, so a watcher keeps the last text it showed.
 def watch_toasts():
     ex("""window.__f1Toast = ''; window.__f1ToastObs = new MutationObserver(() => {
-      const t = document.getElementById('zl-toast'); if (t && !t.hidden && t.textContent) window.__f1Toast = t.textContent; });
+      const t = document.getElementById('mantra-toast'); if (t && !t.hidden && t.textContent) window.__f1Toast = t.textContent; });
     window.__f1ToastObs.observe(document.documentElement, {childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden']})""")
 def toast():
     return ex("return window.__f1Toast ?? ''")
 def clear_toast():
-    ex("window.__f1Toast = ''; const t = document.getElementById('zl-toast'); if (t) t.hidden = true")
+    ex("window.__f1Toast = ''; const t = document.getElementById('mantra-toast'); if (t) t.hidden = true")
 def run(cid, wait=1.0):
     ex(f"mantra.run({json.dumps(cid)})"); time.sleep(wait)
 def pal_open(): return ex(state)["open"]
@@ -102,7 +100,7 @@ ws_start = ex("return gZenWorkspaces.activeWorkspace")
 ws_other = ex("return gZenWorkspaces.getWorkspaces().find(w => w.uuid !== gZenWorkspaces.activeWorkspace)")
 ex(f"window.__f1Clip = {CLIP}; window.__f1Sel = gBrowser.selectedTab")
 box_id = None
-key_extension(False); time.sleep(1)
+time.sleep(1)
 watch_toasts()
 try:
     for n in ["a", "b"]: add(n)
@@ -228,8 +226,11 @@ try:
 
     box_id = ex("return ContextualIdentityService.create('F1 Box', 'fingerprint', 'blue').userContextId")
     set_config("rules", [{"match": "127.0.0.1/f1box*", "container": "F1 Box"}])
-    clear_toast(); add("f1box"); time.sleep(2.5)
-    ctx = ex("return gZenWorkspaces.allStoredTabs.filter(t => t.label === 'F1 F1BOX').map(t => t.userContextId)")
+    clear_toast(); add("f1box")
+    for _ in range(20):
+        time.sleep(0.5)
+        ctx = ex("return gZenWorkspaces.allStoredTabs.filter(t => t.label === 'F1 F1BOX').map(t => t.userContextId)")
+        if ctx == [box_id]: break
     check("D container rule reopens the tab in the container", ctx == [box_id], (ctx, box_id))
     check("D container toast", toast() == "Opened in container F1 Box (rule for 127.0.0.1/f1box*)", toast())
 
@@ -269,6 +270,5 @@ finally:
         aex(f"await IOUtils.writeUTF8({CONFIG}.configPath(), {json.dumps(saved_config)}); await {CONFIG}.loadConfig()")
     aex(f"if (gZenWorkspaces.activeWorkspace !== {json.dumps(ws_start)}) await gZenWorkspaces.changeWorkspaceWithID({json.dumps(ws_start)})")
     ex(f"{COPY}(window.__f1Clip ?? ''); if (window.__f1Sel?.isConnected) gBrowser.selectedTab = window.__f1Sel")
-    key_extension(True)
     server.terminate()
     print(f"{sum(results)}/{len(results)} passed")

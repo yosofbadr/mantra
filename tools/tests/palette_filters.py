@@ -1,11 +1,10 @@
 """Filters and multi-select: is:/site:/ws:/in:/age: filters, negation,
 completions, Tab and Cmd+Shift+A marks, the bulk actions panel, bulk close and
-reopen, bulk move to a workspace. Test profile only, runs in the background.
-Turns other key extensions off while it runs and removes only the tabs it made."""
+reopen, bulk move to a workspace. Test profile only, runs in the background,
+and removes only the tabs it made."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
 
-SK = "key-extension@example.invalid"
 TAB = "\ue004"; BACKSPACE = "\ue003"
 results = []
 def check(name, ok, detail=""):
@@ -19,19 +18,19 @@ def typ(text):
     m.cmd("WebDriver:ReleaseActions", {}); time.sleep(0.5)
 def clear_input():
     # Select all in the input and delete, without touching marks.
-    ex("const i = document.querySelector('#zl-pal .zp-input'); i.select();")
+    ex("const i = document.querySelector('#mantra-pal .zp-input'); i.select();")
     act(BACKSPACE); time.sleep(0.4)
 def titles():
-    return ex("""return [...document.querySelectorAll('#zl-pal .zp-row')].filter(r => r.querySelector('.zp-kind').textContent.trim() === 'tab')
+    return ex("""return [...document.querySelectorAll('#mantra-pal .zp-row')].filter(r => r.querySelector('.zp-kind').textContent.trim() === 'tab')
       .map(r => r.querySelector('.zp-title').textContent)""")
 def query(text):
     clear_input(); typ(text); return titles()
 def marks():
-    return ex("""const p = document.getElementById('zl-pal');
+    return ex("""const p = document.getElementById('mantra-pal');
     return {n: p.querySelectorAll('.zp-row.marked').length, chip: p.querySelector('.zp-marks').hidden ? '' : p.querySelector('.zp-marks').textContent,
       marking: p.hasAttribute('marking')}""")
 
-FLT = "['FltDup','FltSite','FltMute','FltFold']"
+FLT = "['FltDup','FltSite','FltMute','FltFold','Zebra']"
 def clear_test_tabs():
     ex(f"""for (const f of document.querySelectorAll('zen-folder')) if (f.label === 'Flt probe') f.delete();
     gBrowser.removeTabs(gZenWorkspaces.allStoredTabs.filter(t => {FLT}.includes(t.label)));"""); time.sleep(1.5)
@@ -44,15 +43,17 @@ add('{page("FltDup", "same")}'); add('{page("FltDup", "same")}');
 add('{page("FltSite", "fltsite")}');
 add('{page("FltMute", "m")}').toggleMuteAudio();
 const f = add('{page("FltFold", "f")}');
+const z = add('{page("Zebra", "z")}');
+setTimeout(() => gZenWorkspaces.moveTabsToWorkspace([z], gZenWorkspaces.getWorkspaces().find(w => w.name === 'Test').uuid), 500);
 setTimeout(() => gZenFolders.createFolder([f], {{label: 'Flt probe', renameFolder: false}}), 500);""")
 time.sleep(2)
-key_extension(False); time.sleep(1.5)
+time.sleep(1.5)
 try:
     cmdk(); time.sleep(0.4)
 
     # A. Filters.
     t = query("is:dup flt"); check("A is:dup", sorted(t) == ["FltDup", "FltDup"], t)
-    secs = ex(state)["secs"] + [ex("return document.querySelector('#zl-pal .zp-list')?.parentElement?.dataset.title || document.querySelector('#zl-pal [data-title^=Tabs]')?.dataset.title || ''")]
+    secs = ex(state)["secs"] + [ex("return document.querySelector('#mantra-pal .zp-list')?.parentElement?.dataset.title || document.querySelector('#mantra-pal [data-title^=Tabs]')?.dataset.title || ''")]
     check("A results title names the filter", any("is:dup" in s for s in secs), secs)
     t = query("site:fltsite"); check("A site:", t == ["FltSite"], t)
     t = query("-site:fltsite flt"); check("A negation", "FltSite" not in t and "FltMute" in t, t)
@@ -64,7 +65,7 @@ try:
     t = [x for x in query("age:<1h flt") if x.startswith("Flt")]; check("A age:<1h", len(t) == 5, t)
     t = query("age:>1d flt"); check("A age:>1d", t == [], t)
     clear_input(); typ("is:bogus x"); s = ex(state)
-    print("A bad filter:", s["rows"][:2], ex("return document.querySelector('#zl-pal .zp-empty')?.textContent"))
+    print("A bad filter:", s["rows"][:2], ex("return document.querySelector('#mantra-pal .zp-empty')?.textContent"))
 
     # B. Completions after "is:".
     clear_input(); typ("is:"); s = ex(state); show("B is: completions:")
@@ -133,5 +134,4 @@ try:
 finally:
     act(ESC); act(ESC); act(ESC)
     clear_test_tabs()
-    key_extension(True)
     print(f"{sum(results)}/{len(results)} passed")

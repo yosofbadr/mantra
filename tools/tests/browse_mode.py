@@ -9,7 +9,6 @@ import os, sys, tempfile, subprocess, socket
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
 
-SK = "key-extension@example.invalid"
 CTRL = ""
 SHIFT = ""
 def aex(js):
@@ -33,7 +32,7 @@ def rel(label):
       if (!e) return null; const box = e.localName === 'tab' ? e.querySelector('.tab-content') : e.querySelector(':scope > .tab-group-label-container');
       return box?.getAttribute('mantra-rel') ?? null""")
 def selected(): return ex("return [...document.querySelectorAll('tab[mantra-sel], zen-folder[mantra-sel]')].map(e => e.label)")
-def hud(): return ex("const h = document.getElementById('zl-browse'); return h && !h.hidden ? h.textContent : ''")
+def hud(): return ex("const h = document.getElementById('mantra-browse'); return h && !h.hidden ? h.textContent : ''")
 def leftovers(): return ex("return document.querySelectorAll('[mantra-hl], [mantra-sel], [mantra-yank], [mantra-rel]').length")
 def sel(): return ex("return gBrowser.selectedTab.label")
 def order(prefix="G1 "):
@@ -94,7 +93,7 @@ saved_config = aex(f"try {{ return await IOUtils.readUTF8({CONFIG}.configPath())
 ws_start = ex("return gZenWorkspaces.activeWorkspace")
 ws_other = ex("return gZenWorkspaces.getWorkspaces().find(w => w.uuid !== gZenWorkspaces.activeWorkspace)")
 ex(f"window.__g1Clip = {CLIP}; window.__g1Sel = gBrowser.selectedTab")
-key_extension(False); time.sleep(1)
+time.sleep(1)
 try:
     for n in ["a", "b", "c", "d", "e", "f"]:
         add(n); time.sleep(0.15)
@@ -106,8 +105,8 @@ try:
     # A. In, moving, numbers, out.
     enter()
     check("A browse mode starts", active() and "Browse" in hud(), (active(), hud()))
-    FIT = """const h = document.getElementById('zl-browse').getBoundingClientRect(), t = document.getElementById('tabbrowser-tabs').getBoundingClientRect();
-      const lines = [...document.querySelectorAll('#zl-browse .zl-browse-keys > span')].map(s => s.getClientRects().length);
+    FIT = """const h = document.getElementById('mantra-browse').getBoundingClientRect(), t = document.getElementById('tabbrowser-tabs').getBoundingClientRect();
+      const lines = [...document.querySelectorAll('#mantra-browse .mantra-browse-keys > span')].map(s => s.getClientRects().length);
       return { at: [h.left, h.right, t.left, t.right].map(Math.round), inside: Math.abs(h.left - t.left) < 1 && Math.abs(h.right - t.right) < 1, whole: lines.length > 0 && lines.every(n => n === 1) }"""
     # The sidebar may still be sliding in; the card follows it.
     wait_for(lambda: ex(FIT)["inside"], 2)
@@ -222,8 +221,16 @@ try:
         select("G1 A"); enter()
         keys("L", wait=1.5)
         check("E L goes to the next workspace and keeps browsing", ex("return gZenWorkspaces.activeWorkspace") != ws_start and active(), active())
+        check("E the card says an empty workspace has no tabs", "no tabs here" in hud(), hud())
+        keys("j", "x", ENTER, wait=0.4)
+        check("E keys that need a tab do nothing there", active() and ex("return gZenWorkspaces.activeWorkspace") != ws_start)
         keys("H", wait=1.5)
         check("E H comes back", ex("return gZenWorkspaces.activeWorkspace") == ws_start and active())
+        go_to("G1 D"); keys("y", "L", wait=1.5); keys("p", wait=1.2)
+        there = ex("return gZenWorkspaces.allStoredTabs.find(t => t.label === 'G1 D')?.getAttribute('zen-workspace-id')")
+        check("E p moves a tab into an empty workspace", there == ws_other["uuid"] and hl() == "G1 D" and active(), (there, hl(), active()))
+        keys("u", wait=1.2); keys("H", wait=1.5)
+        check("E u moves it back", active() and "G1 D" in order(), order())
         keys(ESC, wait=0.8)
         check("E Esc after a switch goes back to the start tab", sel() == "G1 A" and ex("return gZenWorkspaces.activeWorkspace") == ws_start, sel())
 
@@ -276,6 +283,5 @@ finally:
     else:
         aex(f"await IOUtils.writeUTF8({CONFIG}.configPath(), {json.dumps(saved_config)}); await {CONFIG}.loadConfig()")
     ex(f"{COPY}(window.__g1Clip ?? ''); if (window.__g1Sel?.isConnected) gBrowser.selectedTab = window.__g1Sel")
-    key_extension(True)
     server.terminate()
     print(f"{sum(results)}/{len(results)} passed")

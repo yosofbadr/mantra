@@ -1,14 +1,19 @@
 # Minimal Marionette client for the Mantra test profile (localhost only).
-import json, socket, sys
+import json, os, socket, sys
+PORT = int(os.environ.get("MANTRA_PORT", 2828))
 class M:
-    def __init__(self, port=2828):
+    def __init__(self, port=PORT):
         self.s = socket.create_connection(("127.0.0.1", port)); self.id = 0; self.read()
     def read(self):
         buf = b""
-        while b":" not in buf: buf += self.s.recv(1)
+        while b":" not in buf: buf += self.receive(1)
         n, rest = buf.split(b":", 1); n = int(n)
-        while len(rest) < n: rest += self.s.recv(n - len(rest))
+        while len(rest) < n: rest += self.receive(n - len(rest))
         return json.loads(rest)
+    def receive(self, n):
+        data = self.s.recv(n)
+        if not data: raise ConnectionError("Zen closed the connection")
+        return data
     def cmd(self, name, params=None):
         self.id += 1
         data = json.dumps([0, self.id, name, params or {}]).encode()
