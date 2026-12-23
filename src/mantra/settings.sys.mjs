@@ -99,7 +99,7 @@ export class Settings {
   #recording = false;
   #busy = false;
 
-  // host: { theme(), pretty(text), toast(text), openConfig(), copyDiagnostics() }
+  // host: { theme(), pretty(text), toast(text), say(text), openConfig(), copyDiagnostics() }
   constructor(win, host) {
     this.#win = win;
     this.#doc = win.document;
@@ -113,13 +113,13 @@ export class Settings {
 
   open() {
     this.#build();
-    const { root, card } = this.#el;
+    const { root, body } = this.#el;
     root.className = `mantra-${this.#host.theme?.() ?? "clean"}`;
     this.#recording = false;
     this.#at = 0;
     this.#render();
     root.hidden = false;
-    card.focus({ preventScroll: true });
+    body.focus({ preventScroll: true });
   }
 
   close() {
@@ -177,7 +177,12 @@ export class Settings {
     card.setAttribute("aria-label", "Mantra settings");
     const head = m("div", "zs-head");
     head.append(m("span", "zs-title", "Settings"), m("span", "zs-hint", "←→ change   ⌫ default   esc close"));
+    // The list keeps the focus and points at the current row, so a screen
+    // reader reads each row you move to.
     const body = m("div", "zs-body");
+    body.tabIndex = -1;
+    body.setAttribute("role", "listbox");
+    body.setAttribute("aria-label", "Settings");
     const foot = m("div", "zs-foot");
     const about = m("div", "zs-about");
     const fallback = m("div", "zs-default");
@@ -186,10 +191,14 @@ export class Settings {
     root.append(back, card);
     this.#doc.documentElement.append(root);
     this.#el = { root, card, body, about, fallback };
+    let section = "";
 
     for (const def of ROWS) {
       if (def.section) {
-        body.append(m("div", "zs-section", def.section));
+        const title = m("div", "zs-section", def.section);
+        title.setAttribute("aria-hidden", "true");
+        body.append(title);
+        section = def.section;
         continue;
       }
       const node = m("div", "zs-row");
@@ -197,6 +206,10 @@ export class Settings {
       const value = m("span", "zs-value");
       node.append(m("span", "zs-label", def.label), value);
       const index = this.#rows.length;
+      node.id = `mantra-settings-row-${index}`;
+      node.setAttribute("role", "option");
+      node.dataset.section = section;
+      section = "";
       node.addEventListener("mousedown", event => {
         event.preventDefault();
         if (this.#busy || this.#recording) return;
@@ -246,6 +259,7 @@ export class Settings {
     this.#rows.forEach(({ def, node, value }, i) => {
       const current = i === this.#at;
       node.classList.toggle("cur", current);
+      node.setAttribute("aria-selected", String(current));
       node.classList.toggle("rec", current && this.#recording);
       value.replaceChildren();
       if (current && this.#recording) {
@@ -268,11 +282,14 @@ export class Settings {
         value.append(this.#make("span", "zs-choice", text));
       }
       node.dataset.value = def.action ? "" : String(v);
+      const name = text ? `${def.label}: ${text}` : def.label;
+      node.setAttribute("aria-label", [name, def.about, node.dataset.section].filter(Boolean).join(". "));
     });
     const { def, node } = this.#rows[this.#at];
     this.#el.about.textContent = def.about ?? "";
     this.#el.fallback.textContent = def.name ? `Default: ${this.#valueText(def, this.#value(def, Config.DEFAULTS))}` : "";
     node.scrollIntoView({ block: "nearest" });
+    this.#el.body.setAttribute("aria-activedescendant", node.id);
   }
 
   #move(step) {
@@ -289,6 +306,7 @@ export class Settings {
     } else if (def.shortcut) {
       this.#recording = true;
       this.#render();
+      this.#host.say(def.canClear ? "Press keys. Backspace turns it off, Escape cancels." : "Press keys. Escape cancels.");
     } else {
       this.#step(1);
     }
@@ -352,5 +370,7 @@ export class Settings {
     if (!this.active) return;
     if (name === "theme") this.#el.root.className = `mantra-${this.#host.theme?.() ?? "clean"}`;
     this.#render();
+    const { def } = this.#rows[this.#at];
+    this.#host.say(this.#valueText(def, this.#value(def)));
   }
 }

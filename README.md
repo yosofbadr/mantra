@@ -65,6 +65,10 @@ If you'd rather keep Zen's own address bar for `⌘T` and `⌘L`, change **Addre
 
 The keys in these docs are the ones on a US keyboard. On another layout, Mantra uses the character you type. If nothing is bound to it, Mantra uses the US character on the same key. So `л` works as `k` on a Russian keyboard, and `é` as `2` on a French one without `Shift`. Text you type isn't changed.
 
+### Screen readers
+
+The palette, its actions, settings, the chord menu, browse mode and messages have names and announcements for screen readers. The tests check what Firefox passes on to them. Nobody has used Mantra with VoiceOver day to day yet, so reports are welcome.
+
 ## If something goes wrong
 
 A notice at the bottom right tells you when `mantra.json` has a mistake, when a saved file was damaged, or when part of Mantra didn't start, for example after a Zen update. The parts that did start keep working.

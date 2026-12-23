@@ -15,9 +15,10 @@ export class CheatSheet {
   #win;
   #doc;
   #host;
+  #sayTimer = 0;
   #el = null;
 
-  // host: { theme(), sections() }. sections() returns
+  // host: { theme(), say(text), sections() }. sections() returns
   // [{ part, title, prefix: [key], rows: [{ keys: [key], label }] }].
   constructor(win, host) {
     this.#win = win;
@@ -109,6 +110,8 @@ export class CheatSheet {
     root.hidden = true;
     const back = m("div", "zc-back");
     const card = m("div", "zc-card");
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-label", "Keyboard shortcuts");
     const head = m("div", "zc-head");
     const title = m("span", "zc-title", "Keyboard shortcuts");
     const input = m("input", "zc-input");
@@ -192,6 +195,11 @@ export class CheatSheet {
       shown += partShown;
     }
     empty.hidden = shown > 0;
+    // Waits for a pause in typing.
+    this.#win.clearTimeout(this.#sayTimer);
+    if (words.length) {
+      this.#sayTimer = this.#win.setTimeout(() => this.active && this.#host.say(shown ? `${shown} ${shown === 1 ? "shortcut" : "shortcuts"}` : empty.textContent), 300);
+    }
     body.scrollTop = 0;
   }
 }

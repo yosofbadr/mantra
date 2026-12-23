@@ -215,7 +215,7 @@ export class Arrange {
   #el = null; // { root, map, cells, box, hint, make, paneFor }
   #state = null; // { panes, sel, mode, cursor, anchor, before, changed, drag, plan }
 
-  // host: { theme(), onDone(undo) }. onDone runs when the card closes after
+  // host: { theme(), say(text), onDone(undo) }. onDone runs when the card closes after
   // a change, with a function that puts back the layout from before.
   constructor(win, host) {
     this.#win = win;
@@ -509,6 +509,8 @@ export class Arrange {
     const root = make("div");
     root.id = "mantra-arrange";
     root.tabIndex = -1;
+    root.setAttribute("role", "dialog");
+    root.setAttribute("aria-label", "Arrange panes");
     root.hidden = true;
     const title = make("div", "za-title");
     title.textContent = "Arrange panes";
@@ -528,6 +530,20 @@ export class Arrange {
     });
   }
 
+  // Says the picked pane and its place, or the cells picked on the grid.
+  #speak(box, problem) {
+    const state = this.#state;
+    const pane = state.panes[state.sel];
+    const range = (a, b) => (b - a > 1 ? `${a + 1} to ${b}` : `${a + 1}`);
+    const size = pane && `${Math.round(pane.right - pane.left)}% wide, ${Math.round(pane.bottom - pane.top)}% high, `
+      + `${Math.round(pane.left)}% from the left, ${Math.round(pane.top)}% from the top`;
+    const text = box ? [`Column ${range(box.c0, box.c1)}, row ${range(box.r0, box.r1)}`, problem].filter(Boolean).join(". ")
+      : pane ? `${pane.tab.label}, ${size}` : "";
+    if (!text || text === state.spoken) return;
+    this.#host.say(state.spoken === undefined ? `Arrange panes. ${HINTS.panes.replaceAll(" · ", ", ").replace("⇧", "Shift")}. ${text}` : text);
+    state.spoken = text;
+  }
+
   // Cells mode with a box drawn shows the result before Enter: the picked
   // pane in the box and the others where they would go. A box that can't
   // work shows in red, with the reason in the hint line.
@@ -542,6 +558,7 @@ export class Arrange {
     root.toggleAttribute("preview", ok);
     root.toggleAttribute("bad", !!plan && !ok);
     hint.textContent = plan && !ok ? plan.reason : HINTS[plan ? "drawing" : state.mode];
+    this.#speak(box, plan && !ok ? plan.reason : "");
 
     const shown = ok
       ? [{ tab: plan.me.tab, sel: true, ...percent(box) }, ...plan.placed.map(p => ({ tab: p.id, sel: false, ...percent(p) }))]

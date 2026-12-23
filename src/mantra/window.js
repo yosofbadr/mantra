@@ -75,6 +75,7 @@
     browse ??= new Sidebar.BrowseMode(window, {
       theme: () => Config.getConfig().theme,
       toast: text => toast(text),
+      say: text => say(text),
       run: id => helpers.run(id),
       keysFor: id => helpers.keysFor(id),
       numbers: () => Config.getConfig().tabNumbers,
@@ -99,7 +100,7 @@
     endChord();
     clearSpace();
     palette?.close({ restore: false });
-    arrange ??= new ArrangeModule.Arrange(window, { theme: () => Config.getConfig().theme, onDone: undo => arrange.onDone?.(undo) });
+    arrange ??= new ArrangeModule.Arrange(window, { theme: () => Config.getConfig().theme, say: text => say(text), onDone: undo => arrange.onDone?.(undo) });
     arrange.onDone = onDone;
     if (!arrange.open()) toast("Split two or more tabs first");
   }
@@ -135,6 +136,7 @@
     openPalette,
     cheatSheet: () => toggleCheatSheet(),
     toast: text => toast(text),
+    say: text => say(text),
     // "⌘. b u" style text for a command's chord, or "" if it has none.
     keysFor(id) {
       return paletteHost.chordFor(id)?.join(" ") ?? "";
@@ -403,7 +405,7 @@
     palette?.close({ restore: false });
     if (arrange?.active) arrange.close();
     settings?.close();
-    cheat ??= new CheatSheetModule.CheatSheet(window, { theme: () => Config.getConfig().theme, sections: cheatSections });
+    cheat ??= new CheatSheetModule.CheatSheet(window, { theme: () => Config.getConfig().theme, say: text => say(text), sections: cheatSections });
     cheat.toggle();
   }
 
@@ -420,6 +422,7 @@
       theme: () => Config.getConfig().theme,
       pretty: text => prettyShortcut(text),
       toast: text => toast(text),
+      say: text => say(text),
       openConfig: () => helpers.openConfig(),
       copyDiagnostics: () => helpers.copyDiagnostics().catch(error => commandFailed(commands.get("mantra.copyDiagnostics"), error)),
     });
@@ -595,6 +598,7 @@
       else doCommand(action.command);
     },
     toast: text => toast(text),
+    say: text => say(text),
     config: () => Config.getConfig(),
     setConfigEntry: (name, key, value) => Config.setConfigEntry(name, key, value),
     setConfigValue: (name, value) => Config.setConfigValue(name, value),
@@ -1143,6 +1147,16 @@
     }
     menu.append(head, grid, el("div", "mantra-foot", "<bs> up · <esc> close"));
     menu.hidden = false;
+    sayMenu(node.label, grid);
+  }
+
+  // "Tabs: d Duplicate, n New tab, …"
+  function sayMenu(title, grid) {
+    const entries = [...grid.children].map(entry => {
+      const key = entry.querySelector("kbd").textContent;
+      return `${key === "␣" ? "Space" : key} ${entry.querySelector(".mantra-label").textContent.replace(/ ›$/, "")}`;
+    });
+    say(`${title}: ${entries.join(", ")}`);
   }
 
   function keyCap(text) {
@@ -1151,6 +1165,21 @@
 
   function hideMenu() {
     if (menu) menu.hidden = true;
+  }
+
+  // Says something to screen readers only. Same way as Firefox's own
+  // A11yUtils: an alert that gets a new element each time.
+  let sayBox;
+
+  function say(text) {
+    if (!sayBox) {
+      sayBox = el("div");
+      sayBox.id = "mantra-say";
+      sayBox.setAttribute("role", "alert");
+      sayBox.style.cssText = "position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none;";
+      document.documentElement.appendChild(sayBox);
+    }
+    sayBox.replaceChildren(el("span", "", text));
   }
 
   function toast(text) {
@@ -1162,6 +1191,7 @@
     toastBox.className = `mantra-${Config.getConfig().theme}`;
     toastBox.textContent = text;
     toastBox.hidden = false;
+    say(text);
     clearTimeout(toastTimer);
     // Two seconds, and longer for a longer text.
     toastTimer = setTimeout(() => (toastBox.hidden = true), Math.max(2000, text.length * 50));
@@ -1264,6 +1294,7 @@
     }
     menu.append(head, grid);
     menu.hidden = false;
+    sayMenu("Page keys", grid);
     vimMenuShown = true;
   }
 

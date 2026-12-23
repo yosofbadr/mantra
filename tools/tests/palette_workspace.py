@@ -29,7 +29,7 @@ def rows():
         rows[title.slice(4)] = {
           section, index: Number(node.dataset.index),
           indent: parseInt(getComputedStyle(node).paddingInlineStart),
-          expanded: node.getAttribute('aria-expanded'),
+          expanded: node.dataset.expanded,
           label: node.querySelector('.zp-acc').textContent,
         };
       }

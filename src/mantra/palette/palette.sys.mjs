@@ -1898,7 +1898,9 @@ class Palette {
     this.#el.list.querySelectorAll(".zp-row").forEach(row => {
       const item = this.#results.flat[Number(row.dataset.index)];
       // A bare undefined would flip the class instead of clearing it.
-      row.classList.toggle("marked", !!(item && view.marked?.has(item.key)));
+      const marked = !!(item && view.marked?.has(item.key));
+      row.classList.toggle("marked", marked);
+      row.setAttribute("aria-label", marked ? `${row.dataset.name}, marked` : row.dataset.name);
     });
     this.#renderFoot(this.#current());
   }
@@ -2054,10 +2056,13 @@ class Palette {
     root.hidden = true;
     const back = m("div", "zp-back");
     const box = m("div", "zp-box");
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", "Mantra");
     const head = m("div", "zp-head");
     const SVG = "http://www.w3.org/2000/svg";
     const lens = this.#doc.createElementNS(SVG, "svg");
     lens.setAttribute("class", "zp-lens");
+    lens.setAttribute("aria-hidden", "true");
     lens.setAttribute("viewBox", "0 0 16 16");
     const ring = this.#doc.createElementNS(SVG, "circle");
     for (const [name, value] of [["cx", "7"], ["cy", "7"], ["r", "5"]]) ring.setAttribute(name, value);
@@ -2092,6 +2097,8 @@ class Palette {
     actsInput.setAttribute("placeholder", "Search actions…");
     actsInput.setAttribute("spellcheck", "false");
     acts.append(actsTitle, actsList, actsInput);
+    this.#listField(input, list, "mantra-pal-list");
+    this.#listField(actsInput, actsList, "mantra-pal-actions");
     body.append(listBox, prevBox, acts);
     const foot = m("div", "zp-foot");
     box.append(head, note, body, foot);
@@ -2174,26 +2181,35 @@ class Palette {
       : this.#workspaceOpen(view) ? "Search tabs in this workspace…"
         : view.where ? "Search or enter an address…" : "Search tabs, commands, history, or type a URL…";
     el.input.setAttribute("placeholder", view.placeholder ?? placeholder);
+    const crumbText = this.#views.map(v => v.crumb).filter(Boolean).join(", ");
+    el.input.setAttribute("aria-label", [crumbText, view.placeholder ?? placeholder].filter(Boolean).join(": "));
     el.input.readOnly = !!view.noText;
     el.root.toggleAttribute("notext", !!view.noText);
     // A step opened straight from a chord is the only view, so check root.
     el.head.dataset.title = this.#view().root ? "Find" : "Step";
     el.count.textContent = theme === "terminal" && view.query ? `${this.#results.flat.length}` : "";
     el.listBox.dataset.title = this.#results.boxTitle || (view.scope ? SCOPES[view.scope].name : "Results");
+    el.list.setAttribute("aria-label", el.listBox.dataset.title);
 
     const scrollTop = view.key && this.#current()?.key === view.key ? el.list.scrollTop : 0;
-    el.list.replaceChildren();
+    const nodes = [];
     let index = 0;
     for (const section of this.#results.sections) {
-      if (section.title && this.#results.headers && (theme === "clean" || this.#results.workspaceTree)) {
-        el.list.appendChild(this.#make("div", "zp-sec", section.title));
+      const header = section.title && this.#results.headers && (theme === "clean" || this.#results.workspaceTree);
+      if (header) {
+        // Only rows may be in a list box. The first row says the section.
+        const title = this.#make("div", "zp-sec", section.title);
+        title.setAttribute("aria-hidden", "true");
+        nodes.push(title);
       }
-      for (const item of section.items) el.list.appendChild(this.#row(item, index++));
+      section.items.forEach((item, i) => nodes.push(this.#row(item, index++, header && !i ? section.title : "")));
     }
+    let empty = "";
     if (!this.#results.flat.length) {
-      const text = view.query || !view.root ? this.#results.empty || "Nothing matches." : this.#results.empty;
-      if (text) el.list.appendChild(this.#make("div", "zp-empty", text));
+      empty = view.query || !view.root ? this.#results.empty || "Nothing matches." : this.#results.empty;
+      if (empty) nodes.push(this.#make("div", "zp-empty", empty));
     }
+    this.#fillList(nodes);
     // A step's note: a strip under the input, or the list's title in the
     // terminal theme.
     const note = view.note?.() ?? "";
@@ -2205,6 +2221,78 @@ class Palette {
     this.#renderActions();
     this.#renderMarks();
     this.#syncLive();
+    this.#speak(view, note, empty);
+  }
+
+  // Section: screen readers
+  //
+  // The text field keeps the focus and points at the current row
+  // (aria-activedescendant), so a screen reader reads each row you move to.
+
+  #rowId = 0;
+  #spoken = { view: null, empty: "" };
+  #speakTimer = 0;
+
+  #listField(input, list, id) {
+    list.id = id;
+    list.setAttribute("role", "listbox");
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-haspopup", "listbox");
+    input.setAttribute("aria-controls", id);
+  }
+
+  #setActiveRow(input, list, row) {
+    for (const old of list.querySelectorAll("[aria-selected]")) if (old !== row) old.removeAttribute("aria-selected");
+    row?.setAttribute("aria-selected", "true");
+    input.setAttribute("aria-expanded", String(!!list.querySelector("[role=option]")));
+    if (!row) input.removeAttribute("aria-activedescendant");
+    else if (input.getAttribute("aria-activedescendant") !== row.id) input.setAttribute("aria-activedescendant", row.id);
+  }
+
+  // Puts the new rows in the list. If the current row is still there, its
+  // element stays, so a list that redraws itself isn't read out each time.
+  #fillList(nodes) {
+    const list = this.#el.list;
+    const key = this.#current()?.key;
+    const old = list.querySelector(".zp-row.cur");
+    const at = old && old.dataset.key === key ? nodes.findIndex(node => node.dataset.key === key) : -1;
+    if (at < 0) {
+      list.replaceChildren(...nodes);
+      return;
+    }
+    const fresh = nodes[at];
+    for (const { name } of [...old.attributes]) if (name !== "id" && name !== "aria-selected" && !fresh.hasAttribute(name)) old.removeAttribute(name);
+    for (const { name, value } of fresh.attributes) if (name !== "id" && old.getAttribute(name) !== value) old.setAttribute(name, value);
+    old.replaceChildren(...fresh.childNodes);
+    for (const node of [...list.children]) if (node !== old) node.remove();
+    old.before(...nodes.slice(0, at));
+    old.after(...nodes.slice(at + 1));
+  }
+
+  // What a row says: its title, then the facts you'd see beside it.
+  #rowName(item, section) {
+    const facts = [item.title, item.subText ?? item.sub, item.alias];
+    if (item.kind === "folder") facts.push(item.expanded ? "open folder" : "closed folder");
+    else if (item.stats) facts.push(item.tag, ...item.stats.map(stat => stat.text));
+    else facts.push(this.#view().root ? this.#typeWord(item) : item.acc);
+    if (item.usage && this.#favKeys().has(item.usage)) facts.push("favorite");
+    facts.push(section);
+    return [...new Set(facts.filter(Boolean))].join(", ");
+  }
+
+  // Says what no row can: a new step, and that nothing matches. The wait
+  // skips a list that is only empty until its results arrive.
+  #speak(view, note, empty) {
+    const step = view !== this.#spoken.view && !view.root;
+    if (!step && empty === this.#spoken.empty) return;
+    this.#win.clearTimeout(this.#speakTimer);
+    this.#spoken = { view, empty };
+    const text = [...(step ? [this.#el.input.getAttribute("aria-label"), note] : []), empty].filter(Boolean).join(". ");
+    if (!text) return;
+    this.#speakTimer = this.#win.setTimeout(() => {
+      if (this.isOpen && this.#view() === view) this.#host.say(text);
+    }, 250);
   }
 
   // Section: live steps (Tasks)
@@ -2244,15 +2332,17 @@ class Palette {
     this.#live = null;
   }
 
-  #row(item, index) {
+  #row(item, index, section) {
     const row = this.#make("div", "zp-row");
     row.dataset.index = index;
+    row.dataset.key = item.key;
+    row.id = `mantra-pal-row-${++this.#rowId}`;
+    row.setAttribute("role", "option");
+    row.dataset.name = this.#rowName(item, section);
+    row.setAttribute("aria-label", row.dataset.name);
     if (item.depth) row.style.setProperty("--zp-indent", `${item.depth * 14}px`);
     if (item.loadState === "Unloaded") row.classList.add("zp-unloaded");
-    if (item.kind === "folder") {
-      row.setAttribute("role", "button");
-      row.setAttribute("aria-expanded", item.expanded);
-    }
+    if (item.kind === "folder") row.dataset.expanded = item.expanded;
     if (item.kind === "tab" && item.tab === this.#win.gBrowser.selectedTab) row.classList.add("zp-current");
     if (item.danger) row.classList.add("danger");
     const kind = this.#make("span", `zp-kind k-${item.kind}`, KIND_LABEL[item.kind] ?? item.kind);
@@ -2359,6 +2449,7 @@ class Palette {
       const block = !view.key && this.#results.initialKey ? "center" : "nearest";
       if (scroll) row.scrollIntoView({ block });
     }
+    this.#setActiveRow(this.#el.input, this.#el.list, row);
     const item = this.#compact() ? null : this.#current();
     this.#setHighlight(item?.kind === "tab" ? item.tab : null);
     // A broken preview must not stop the palette from opening and taking focus.
@@ -2440,12 +2531,17 @@ class Palette {
     if (!actions) return;
     el.actsTitle.textContent = actions.item.title;
     el.acts.dataset.title = `Actions · ${actions.item.title}`;
+    el.actsList.setAttribute("aria-label", "Actions");
+    el.actsInput.setAttribute("aria-label", `Actions for ${actions.item.title}`);
     const list = this.#actionList();
     actions.cursor = Math.max(0, Math.min(actions.cursor, list.length - 1));
     el.actsList.replaceChildren();
     list.forEach((action, index) => {
       const row = this.#make("div", "zp-act");
       row.dataset.index = index;
+      row.id = `mantra-pal-row-${++this.#rowId}`;
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-label", action.label);
       if (index === actions.cursor) row.classList.add("cur");
       if (action.danger) row.classList.add("danger");
       row.appendChild(this.#marked(action.label, action.positions, "zp-act-label"));
@@ -2453,7 +2549,9 @@ class Palette {
       el.actsList.appendChild(row);
     });
     if (!list.length) el.actsList.appendChild(this.#make("div", "zp-empty", "No action matches."));
-    el.actsList.querySelector(".zp-act.cur")?.scrollIntoView({ block: "nearest" });
+    const current = el.actsList.querySelector(".zp-act.cur");
+    current?.scrollIntoView({ block: "nearest" });
+    this.#setActiveRow(el.actsInput, el.actsList, current);
   }
 
   // Section: preview

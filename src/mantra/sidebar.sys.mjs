@@ -69,6 +69,7 @@ export class BrowseMode {
   #touched = new Set();
   #numbered = new Set();
   #hud = null;
+  #spoken = null; // what screen readers heard last: { row, state }
   #hudTimer = 0;
   #help = false;
   #frame = 0;
@@ -83,7 +84,7 @@ export class BrowseMode {
   #confirmAt = 0; // the picked choice on its card
   #confirmCard = null;
 
-  // host: { toast(text), run(id), openActions(tabs), keysFor(id), numbers(),
+  // host: { toast(text), say(text), run(id), openActions(tabs), keysFor(id), numbers(),
   //         preview(), togglePreview() }
   constructor(win, host) {
     this.#win = win;
@@ -136,6 +137,7 @@ export class BrowseMode {
     this.#yanked = [];
     this.#rows = [];
     this.#at = null;
+    this.#spoken = null;
     this.#doc.documentElement.removeAttribute("mantra-browse");
     if (this.#hud) this.#hud.hidden = true;
     this.#hidePreview();
@@ -329,6 +331,24 @@ export class BrowseMode {
     this.#scrollTo(this.#at);
     this.#drawHud();
     this.#schedulePreview();
+    this.#speak();
+  }
+
+  // Says the row you moved to, or what changed about it. The list redraws
+  // often (pages load, titles change), so it stays quiet otherwise.
+  #speak() {
+    const row = this.#at;
+    if (this.#confirm) return;
+    const facts = [];
+    if (row && isFolder(row)) facts.push(row.collapsed ? "closed folder" : "open folder", `${Ops.folderTabs(row).length} tabs`);
+    else if (row?.hasAttribute("pending")) facts.push("not loaded");
+    if (this.#selected.has(row)) facts.push("selected");
+    if (this.#yanked.includes(row)) facts.push("to move");
+    const state = facts.join(", ");
+    if (this.#spoken && this.#spoken.row === row && this.#spoken.state === state) return;
+    const start = this.#spoken ? "" : "Browse tabs: ";
+    this.#spoken = { row, state };
+    this.#host.say(start + (row ? [row.label || "Folder", state].filter(Boolean).join(", ") : "no tabs here"));
   }
 
   // Only writes when the value changes: every write restyles the tab.
@@ -825,6 +845,7 @@ export class BrowseMode {
     card.replaceChildren(head, list, foot);
     card.hidden = false;
     this.#placeCard(card, folder);
+    this.#host.say(`${card.querySelector(".mantra-bp-title").textContent}: ${this.#confirmChoices(folder)[this.#confirmAt].text}`);
   }
 
   #confirmKey(name) {

@@ -28,7 +28,7 @@
   padding: 0 18px; flex: none; border-bottom: 1px solid var(--zs-line); }
 #mantra-settings .zs-title { font-weight: 600; font-size: 14px; }
 #mantra-settings .zs-hint { color: var(--zs-faint); font-size: 12px; white-space: pre; }
-#mantra-settings .zs-body { overflow: auto; padding: 2px 8px 8px; min-height: 0; }
+#mantra-settings .zs-body { outline: none; overflow: auto; padding: 2px 8px 8px; min-height: 0; }
 #mantra-settings .zs-section { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
   color: var(--zs-faint); padding: 12px 10px 4px; }
 #mantra-settings .zs-row { display: flex; align-items: center; justify-content: space-between; gap: 12px;

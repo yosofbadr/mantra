@@ -18,4 +18,5 @@ First public version.
 - Nothing saved from private windows
 - **Copy diagnostics** for bug reports
 - Works with keyboard layouts other than US
+- Names and announcements for screen readers
 - Optional vim layer: Space as leader, scrolling, link hints, visual mode
