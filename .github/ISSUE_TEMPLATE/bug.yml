@@ -1,0 +1,30 @@
+name: Bug report
+description: Something doesn't work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you pressed, what you expected and what you got. Remove private tab titles and addresses from screenshots.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: Mantra 0.1.0, Zen 1.27.1b, Sine 2.3.3, macOS 27
+    validations:
+      required: true
+  - type: textarea
+    id: errors
+    attributes:
+      label: Errors
+      description: Open the Browser Console (⌘⇧J) and copy any lines with "mantra" in them.
+      render: text
+  - type: checkboxes
+    id: alone
+    attributes:
+      label: Other mods
+      options:
+        - label: It still happens with other keyboard mods and extensions turned off
