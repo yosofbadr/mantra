@@ -47,6 +47,10 @@ To add a test, copy a short one such as [`palette_mouse.py`](tools/tests/palette
 
 If you change a key or a description, run `node tools/key_tables.mjs` to update [docs/keys.md](docs/keys.md).
 
+## Commit messages
+
+Use [Conventional Commits](https://www.conventionalcommits.org) for commits and pull request titles: `type(scope): summary`, such as `fix(undo): bring back every closed tab`. The scope is optional.
+
 ## Releases
 
 Sine compares `updatedAt` in `theme.json` on `main` with the installed copy, and updates when it's later. So a push to `main` reaches nobody until that date changes, and a release is a commit that changes it.
