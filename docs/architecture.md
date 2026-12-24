@@ -28,7 +28,8 @@ Mantra is plain JavaScript with no build step and no dependencies. Sine loads tw
 | `files.sys.mjs` | Reads and writes those files, with backups |
 | `health.sys.mjs` | Errors, problems and the text for Copy diagnostics |
 | `notice.sys.mjs` | The notice at the bottom right |
-| `page.sys.mjs` | Asks a page for its links, headings, text and media |
+| `page.sys.mjs` | Asks a page for its links, headings, text, media and transcript |
+| `transcript.sys.mjs` | YouTube transcripts, from a tab or from a page loaded out of sight |
 | `pagedata.sys.mjs`, `pagekeys.sys.mjs` | Answer that, and run scrolling, hints and visual mode. Both run inside the page's process. |
 | `actors/` | Connects the page's process to the browser window |
 | `palette/` | The palette: UI, sources, filters, query syntax, matching, ranking |

@@ -11,6 +11,7 @@ import * as Usage from "./palette/usage.sys.mjs";
 import * as Move from "./movement.sys.mjs";
 import * as Tidy from "./tidy.sys.mjs";
 import * as Page from "./page.sys.mjs";
+import * as Transcript from "./transcript.sys.mjs";
 import * as Automation from "./automation.sys.mjs";
 import * as Config from "./config.sys.mjs";
 import * as Tasks from "./tasks.sys.mjs";
@@ -753,6 +754,69 @@ export function buildCommands(win, helpers) {
         { label: "Switch to tab", run: () => Sources.switchToTab(win, t) },
       ],
     })));
+  // The YouTube video on screen, or null.
+  const currentVideo = () => Transcript.site.id(Sources.tabUrl(tab()));
+  const askVideo = (label, verb, flow, submit) => ui.ask({
+    crumb: "YouTube transcript",
+    placeholder: "Paste a YouTube link…",
+    hint: "Paste a YouTube link, then press Enter",
+    label: text => (Transcript.site.id(text) ? label : "That isn't a link to a YouTube video"),
+    verb,
+    flow,
+    submit: text => {
+      const id = Transcript.site.id(text);
+      if (!id) return toast("That isn't a link to a YouTube video");
+      return submit(id);
+    },
+  });
+  const copyTranscript = async (id, t = null) => {
+    toast("Getting the transcript…");
+    copyText(Transcript.plainText(await Transcript.read(win, id, t)), "transcript");
+  };
+  // Shows the step right away and fills it in, because a link takes a while.
+  const showTranscript = (id, t = null) => {
+    let found = null;
+    let failed = "";
+    const go = async line => {
+      // The tab may show another video by now.
+      if (t?.isConnected && !t.closing && Transcript.site.id(Sources.tabUrl(t)) === id) {
+        await Sources.switchToTab(win, t);
+        const answer = await Page.mediaDo(t, "goto", line.time);
+        if (answer?.ad) return toast("An ad is playing. Try again after it.");
+        if (answer?.ok) return;
+      }
+      Sources.openUrl(win, Transcript.site.url(id, line.time), "tab");
+    };
+    const rows = () => found.lines.map((line, i) => ({
+      key: `transcript:${i}`,
+      title: line.text,
+      glyph: "¶",
+      acc: Page.timeText(line.time),
+      pv: { title: line.text },
+      actions: [
+        { label: "Play from here", hint: "↵", run: () => go(line) },
+        { label: "Copy transcript", hint: "⌘↵", run: () => copyText(Transcript.plainText(found), "transcript") },
+        { label: "Copy transcript with times", run: () => copyText(Transcript.timedText(found), "transcript with times") },
+        { label: "Copy this line", run: () => copyText(line.text, "line") },
+        { label: "Copy link to this moment", run: () => copyText(Transcript.site.url(id, line.time), "link") },
+      ],
+    }));
+    ui.pick({
+      crumb: "YouTube transcript",
+      placeholder: "Search what is said…",
+      empty: "Nothing said matches that.",
+      filter: "words",
+      note: () => (found ? `${found.title} · ${plural(found.lines.length, "line")}` : ""),
+      items: () => {
+        if (found) return rows();
+        return [{ key: "transcript:wait", always: true, title: failed || "Getting the transcript…", glyph: failed ? "!" : "…", run: () => {}, label: "Close" }];
+      },
+    });
+    Transcript.read(win, id, t).then(answer => (found = answer), error => {
+      failed = error?.toast ? error.message : "Couldn't get the transcript";
+      if (!error?.toast) logError("transcript failed", error);
+    }).then(() => ui.refresh());
+  };
   // "▶ 1:23 / 4:56 · 1.5× · muted"
   const mediaText = (t, s) => {
     const muted = t.hasAttribute("muted") || s?.muted ? "muted" : "";
@@ -825,6 +889,13 @@ export function buildCommands(win, helpers) {
       if (!list.length) return toast("No headings on this page");
       ui.pick({ crumb: "Outline", placeholder: "Search headings…", empty: "No headings.", items: () => headingRows(t, list) });
     }, { flow: true }),
+    C("find.transcript", "YouTube transcript…", "Find", () => {
+      const id = currentVideo();
+      if (id) showTranscript(id, tab());
+      else askVideo("Get the transcript", "Get", true, id => showTranscript(id));
+    }, { flow: true, keywords: "captions subtitles transcribe video" }),
+    C("find.transcriptLink", "YouTube transcript from a link…", "Find", () => askVideo("Get the transcript", "Get", true, id => showTranscript(id)),
+      { flow: true, keywords: "captions subtitles transcribe video url" }),
     C("find.inTabs", "Find text in open tabs…", "Find", () => ui.ask({
       crumb: "Find in tabs",
       placeholder: "Text to find…",
@@ -1483,6 +1554,12 @@ export function buildCommands(win, helpers) {
       if (host) copy(win, host);
       else toast("This page has no site name");
     }),
+
+    C("copy.transcript", "Copy YouTube transcript", "Copy", () => {
+      const id = currentVideo();
+      if (id) return copyTranscript(id, tab());
+      askVideo("Copy the transcript", "Copy", false, id => copyTranscript(id));
+    }, { flow: true, keywords: "captions subtitles transcribe video" }),
 
     // Page keys. These run inside the page (pagekeys.sys.mjs).
     P("hint.open", "Click a link or button (hints)", "Page"),

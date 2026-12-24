@@ -1,8 +1,8 @@
 // Mantra page data, read inside a page by the child actor: links, headings,
-// text matches and media elements. The browser window asks for these
-// (page.sys.mjs) to fill palette lists, then asks the page to act on one
-// row (click a link, scroll to a heading, pause a video). Nothing here
-// runs unless the browser window asks. No network code.
+// text matches, media elements and YouTube's transcript. The browser window
+// asks for these (page.sys.mjs) to fill palette lists, then asks the page to
+// act on one row (click a link, scroll to a heading, pause a video). Nothing
+// here runs unless the browser window asks. No network code.
 
 const MAX_LINKS = 1000;
 const MAX_HEADINGS = 300;
@@ -219,10 +219,18 @@ export function media(doc) {
 const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
 
 // op: "toggle", "pause", "play", "seek" (value: seconds, + or -),
-// "rate" (value: +1 faster, -1 slower, 0 normal), "restart".
+// "rate" (value: +1 faster, -1 slower, 0 normal), "restart",
+// "goto" (value: seconds from the start) moves there and plays.
 export async function mediaDo(doc, op, value) {
   const m = mainMedia(doc);
   if (!m) return { gone: true };
+  if (op === "goto") {
+    // YouTube plays ads in the same element as the video.
+    if (doc.querySelector(".html5-video-player.ad-showing")) return { ad: true };
+    if (!Number.isFinite(value)) return { ok: false };
+    m.currentTime = Math.max(0, value);
+    op = "play";
+  }
   if (op === "pause" || (op === "toggle" && !m.paused && !m.ended)) {
     m.pause();
   } else if (op === "play" || op === "toggle") {
@@ -254,4 +262,62 @@ export async function mediaDo(doc, op, value) {
     m.currentTime = 0;
   }
   return { ok: true, state: mediaState(m) };
+}
+
+// Section: YouTube transcript
+
+const TRANSCRIPT_LINE = "transcript-segment-view-model, ytd-transcript-segment-renderer";
+const TRANSCRIPT_BUTTON = "ytd-video-description-transcript-section-renderer button";
+const MAX_TRANSCRIPT_LINES = 20000;
+
+// The panel beside the video, when it's open and has lines. A closed panel
+// can still hold the lines of the video before this one.
+function transcriptPanel(doc) {
+  return [...doc.querySelectorAll('ytd-engagement-panel-section-list-renderer[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]')]
+    .find(panel => panel.querySelector(TRANSCRIPT_LINE)) ?? null;
+}
+
+// "1:02:03" in seconds, or null.
+function clockSeconds(text) {
+  if (!/^\d+(:\d\d){1,2}$/.test(text)) return null;
+  return text.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+}
+
+function transcriptLine(row) {
+  const stamp = [...row.querySelectorAll("div")].map(el => clockSeconds(el.textContent.trim())).find(time => time !== null);
+  const text = clean(row.querySelector("span[role=text], .segment-text, yt-formatted-string")?.textContent, 5000);
+  return stamp === undefined || !text ? null : { time: stamp, text };
+}
+
+// What the page has so far for `video`: { ready, title, lines, opened,
+// refused }. ready: the page shows this video. open: click "Show transcript"
+// when the panel isn't open yet; opened says that it did.
+export function transcript(doc, video, open) {
+  const answer = { ready: false, title: "", lines: [], opened: false, refused: "" };
+  const player = doc.querySelector("ytd-watch-flexy");
+  if (player?.hasAttribute("player-unavailable")) {
+    answer.refused = clean(doc.querySelector("yt-player-interstitial-renderer .interstitialViewModelTextTitle, yt-player-error-message-renderer #reason")?.textContent, 200);
+    return answer;
+  }
+  // After you go to another video, the address changes before the page does.
+  if (!player || player.getAttribute("video-id") !== video) return answer;
+  const title = clean(doc.querySelector("ytd-watch-metadata h1")?.textContent, 300);
+  answer.ready = !!title;
+  answer.title = title;
+  const panel = transcriptPanel(doc);
+  if (panel) {
+    answer.lines = [...panel.querySelectorAll(TRANSCRIPT_LINE)].slice(0, MAX_TRANSCRIPT_LINES).map(transcriptLine).filter(Boolean);
+  } else {
+    const button = doc.querySelector(TRANSCRIPT_BUTTON);
+    if (button && open) {
+      button.click();
+      answer.opened = true;
+    }
+  }
+  return answer;
+}
+
+export function closeTranscript(doc) {
+  transcriptPanel(doc)?.querySelector("#visibility-button button")?.click();
+  return { ok: true };
 }

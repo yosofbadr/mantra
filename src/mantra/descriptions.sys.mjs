@@ -11,6 +11,8 @@ export const DESCRIPTIONS = {
   "find.history": "Opens the palette searching only pages from your browsing history.",
   "find.links": "Lists every link on this page to open, open in a split, or copy.",
   "find.outline": "Lists this page's headings as an outline and scrolls to the one you pick.",
+  "find.transcript": "Lists what is said in this YouTube video, to search, copy or jump to. Elsewhere it asks for a link.",
+  "find.transcriptLink": "Gets the transcript of any YouTube link you paste, without opening the video in a tab.",
   "find.inTabs": "Searches the text of every loaded tab and lists each match with its tab.",
   "find.closed": "Opens the palette with recently closed tabs and windows to reopen or forget.",
   "find.downloads": "Lists your downloads to open, show in Finder, cancel, copy or remove.",
@@ -251,6 +253,7 @@ export const DESCRIPTIONS = {
   // Copy
   "copy.url": "Copies the address of this page to the clipboard.",
   "copy.markdown": "Copies this page as a Markdown link, with its title as the link text.",
+  "copy.transcript": "Copies everything said in this YouTube video as text. Elsewhere it asks for a link.",
   "copy.title": "Copies the title of this page to the clipboard.",
   "copy.host": "Copies the host name from this page's address, like www.example.com, to the clipboard.",
 

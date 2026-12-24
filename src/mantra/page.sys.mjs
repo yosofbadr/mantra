@@ -1,6 +1,6 @@
 // Mantra page requests from the browser window: asks a tab's page for its
-// links, headings, text matches or media (pagedata.sys.mjs runs inside the
-// page), and remembers which tabs played sound for the media list.
+// links, headings, text matches, media or transcript (pagedata.sys.mjs runs
+// inside the page), and remembers which tabs played sound for the media list.
 // No network code.
 
 import * as Ops from "./ops.sys.mjs";
@@ -40,6 +40,11 @@ function loaded(tab) {
 export function request(tab, data) {
   if (!loaded(tab)) return Promise.resolve(null);
   return ask(tab.linkedBrowser.browsingContext, data);
+}
+
+// Asks the top frame of a browser that isn't a tab (transcript.sys.mjs).
+export function requestFrame(context, data) {
+  return ask(context, data);
 }
 
 // Section: links and headings (the page on screen)
@@ -132,7 +137,8 @@ export async function mediaTabs(win) {
 }
 
 // action: "toggle", "play", "pause", "seek" (value: seconds), "rate"
-// (value: 1, -1 or 0), "restart". Returns the page's answer or null.
+// (value: 1, -1 or 0), "restart", "goto" (value: seconds). Returns the page's
+// answer or null.
 export async function mediaDo(tab, action, value = 0) {
   const media = await tabMedia(tab);
   if (!media) return null;

@@ -84,6 +84,20 @@ Restored tabs stay unloaded until you select them. Only web, file, `about:`, dat
 - **Media** (`⌘. b a`) lists tabs with audio or video. Play, pause, seek, mute or change the speed without leaving your tab.
 - **Tasks** (`⌘. u a`) lists loaded tabs by memory and CPU, from the same data as `about:processes`. `⌘M` changes the sort and `⌘U` unloads a tab. Tabs from the same site can share a process. Their numbers can't be split, so each row shows the total and says it's shared.
 
+### YouTube transcripts
+
+Open the palette and type `transcript`:
+
+- **YouTube transcript…** lists what is said in the video on screen, with times. Type to search for words. `Enter` plays from that line, and `⌘Enter` copies the whole transcript. `⌘K` has the other copies: with times, one line, or a link to that moment. When the tab isn't on a video, it asks for a link.
+- **YouTube transcript from a link…** does the same for a link you paste. No tab opens.
+- **Copy YouTube transcript** copies the text in one step.
+
+These have no keys until you [add some](config.md). Mantra reads the transcript YouTube shows under "Show transcript", in the language YouTube picks. A video without captions has none.
+
+For a link, and for a Short, Mantra loads the video's page out of sight, reads it and drops it. YouTube sees a visit with your usual cookies, but nothing plays and it isn't added to your browser history. In a private window it doesn't do this, so only an open video page works there.
+
+### Memory in the tooltip
+
 A tab's tooltip also shows its memory. **Tab memory** in the settings turns that off.
 
 ## Page keys

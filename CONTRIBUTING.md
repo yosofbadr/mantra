@@ -4,7 +4,7 @@ Bug reports and pull requests are welcome. For a new feature, open an issue firs
 
 ## Rules for the code
 
-- **No network code.** Mantra makes no requests of its own. `tools/check.sh` fails if a network API appears in `src/mantra`.
+- **No network code.** Mantra makes no requests of its own. The browser loads the pages you ask for, and one of them, a YouTube link you want the transcript of, loads out of sight. `tools/check.sh` fails if a network API appears in `src/mantra`.
 - **No dependencies and no build step.** People should be able to read exactly what runs.
 - **No keys for single sites.** Page keys work the same everywhere.
 - **Pages are not trusted.** Check everything that comes from a page in `MantraParent.sys.mjs`. Never put page text into the UI as HTML.

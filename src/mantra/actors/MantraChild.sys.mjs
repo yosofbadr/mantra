@@ -28,8 +28,9 @@
 // which shows the keys that can follow.
 //
 // It answers the browser window's requests for page data (links, headings,
-// text matches, media) and acts on one item when asked. Requests only come
-// from the browser window; the page can't send them. See pagedata.sys.mjs.
+// text matches, media, a transcript) and acts on one item when asked. Requests
+// only come from the browser window; the page can't send them. See
+// pagedata.sys.mjs.
 
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { chordKey, keyName, matchesShortcut, NormalMode, vimKeyMap, PAGE_ACTIONS } from "../keys.sys.mjs";
@@ -138,7 +139,7 @@ export class MantraChild extends JSWindowActorChild {
   }
 
   // A request for page data. Returns the answer to the browser window.
-  #page({ op, id, text, index, action, value, count }) {
+  #page({ op, id, text, index, action, value, count, open }) {
     const doc = this.document;
     if (!doc) return null;
     const num = n => (Number.isInteger(n) && n >= 0 ? n : -1);
@@ -151,6 +152,8 @@ export class MantraChild extends JSWindowActorChild {
       case "revealText": return Page.revealText(doc, String(text ?? "").slice(0, 200), num(index));
       case "media": return Page.media(doc);
       case "mediaDo": return Page.mediaDo(doc, String(action), Number(value));
+      case "transcript": return Page.transcript(doc, String(text ?? ""), open === true);
+      case "transcriptClose": return Page.closeTranscript(doc);
       // Selected text, for site search. Not text selected inside a field.
       case "selection": return { text: String(this.contentWindow?.getSelection() ?? "").trim().replace(/\s+/g, " ").slice(0, 300) };
       // Find next: was the selection where it was before the search?

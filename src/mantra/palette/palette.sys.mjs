@@ -432,7 +432,10 @@ class Palette {
 
   // spec.type:
   //   "pick"    { items: () => rows, filter = true } filter: false keeps
-  //             the rows in their order while text narrows them.
+  //             the rows in their order while text narrows them. filter:
+  //             "words" does too, and shows only rows that have every word
+  //             you typed, for rows that are long sentences. A row with
+  //             always: true stays, whatever you type.
   //   "ask"     { value, submit(text), label(text) } one row that runs submit.
   //             verb names the row's action ("Save"). flow: true when
   //             submit opens another step.
@@ -494,7 +497,7 @@ class Palette {
       return {
         ...base,
         ...extra,
-        sections: query => spec.sections().map(sec => ({ title: sec.title, items: this.#filter(query, sec.rows.map(row => this.#rowItem(row)), spec.filter === false) })),
+        sections: query => spec.sections().map(sec => ({ title: sec.title, items: this.#filter(query, sec.rows.map(row => this.#rowItem(row)), spec.filter) })),
       };
     }
     return {
@@ -502,7 +505,7 @@ class Palette {
       ...extra,
       items: query => {
         const rows = spec.items().map(row => this.#rowItem(row));
-        return this.#filter(query, rows, spec.filter === false);
+        return this.#filter(query, rows, spec.filter);
       },
     };
   }
@@ -515,7 +518,7 @@ class Palette {
     } else {
       item = { kind: "opt", glyph: "›", actions: () => [] };
     }
-    for (const field of ["title", "sub", "subText", "glyph", "icon", "acc", "color", "kind", "danger", "chord", "ws", "pv", "stats", "tag"]) {
+    for (const field of ["title", "sub", "subText", "glyph", "icon", "acc", "color", "kind", "danger", "chord", "ws", "pv", "stats", "tag", "always"]) {
       if (row[field] !== undefined) item[field] = row[field];
     }
     if (row.sub !== undefined && row.subText === undefined) delete item.subText;
@@ -1220,15 +1223,29 @@ class Palette {
     return out;
   }
 
-  #filter(query, items, keepOrder = false) {
+  // mode: the "filter" of a pick step.
+  #filter(query, items, mode = true) {
     if (!query.trim()) return items;
+    if (mode === "words") return this.#withWords(query, items);
     const found = items
       .map(item => {
         const found = match(query, item.title, item.sub || "");
         return found ? { ...item, positions: found.positions, score: found.score } : null;
       })
       .filter(Boolean);
-    return keepOrder ? found : found.sort((a, b) => b.score - a.score);
+    return mode === false ? found : found.sort((a, b) => b.score - a.score);
+  }
+
+  #withWords(query, items) {
+    const plain = text => text.toLowerCase().replaceAll("’", "'");
+    const words = plain(query).trim().split(/\s+/);
+    return items.flatMap(item => {
+      if (item.always) return [item];
+      const title = plain(item.title);
+      const at = words.map(word => title.indexOf(word));
+      if (at.includes(-1)) return [];
+      return [{ ...item, positions: at.flatMap((start, i) => Array.from(words[i], (_, n) => start + n)) }];
+    });
   }
 
   #browseCtx() {

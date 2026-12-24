@@ -12,6 +12,7 @@ First public version, a beta.
 - Harpoon, marks, jump list and related tabs
 - Tidy lists, stashes, sessions and snapshots
 - Lists of links, headings, media and tasks
+- YouTube transcripts, from the video on screen or a link: search, jump to a line, copy
 - Chains, quickmarks and URL rules
 - Undo for tab changes
 - Backups of settings and saved tabs, and a notice when a file is damaged or has a mistake
