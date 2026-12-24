@@ -180,7 +180,7 @@ try:
     check("C F a opens the link in a new tab and shows it", wait_for(lambda: sel() == "H1 B") and len(labels()) == before + 1, (sel(), labels()))
     ex("const t = gBrowser.selectedTab; if (t.label === 'H1 B') gBrowser.removeTab(t)"); main()
     keys("g", "f", "a", wait=1.0)
-    check("C gf a opens the link in a background tab", wait_for(lambda: "H1 B" in labels()) and sel().startswith("H1 main"), (sel(), labels()))
+    check("C gf a opens the link in a background tab", wait_titles("H1 B") and sel().startswith("H1 main"), (sel(), labels()))
     ex("const t = gBrowser.tabs.find(t => t.label === 'H1 B'); if (t) gBrowser.removeTab(t)"); main()
     keys("f", "a", wait=1.0)
     check("C f a follows the link here", wait_for(lambda: sel() == "H1 B"), sel())

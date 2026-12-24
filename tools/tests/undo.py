@@ -138,15 +138,13 @@ try:
             ex(f"window.__fast.linkedBrowser.fixupAndLoadURIString(\"{page(then)}\", {{triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal()}})")
             wait_titles(then)
         ex("mantra.run('tab.close'); mantra.run('mantra.undo')")
-        for _ in range(60):
-            if toast().startswith("Undone"): break
-            time.sleep(0.1)
-        time.sleep(0.5)
+        # Not the toast: it can still say "Undone" from the check before.
+        wait_until(f"return gBrowser.tabs.some(t => t !== window.__fast && !t.closing && t.label === '{then or title}')", 10)
         n = ex(f"return gBrowser.tabs.filter(t => !t.closing && t.label === '{then or title}').length")
         ex(f"gBrowser.removeTabs(gBrowser.tabs.filter(t => ['{title}', '{then}'].includes(t.label)))"); time.sleep(0.5)
         return n
-    check("I undo right after closing a new tab", undo_at_once("UndoFast") == 1)
-    check("I undo right after a tab changed page", undo_at_once("UndoFastOne", "UndoFastTwo") == 1)
+    n = undo_at_once("UndoFast"); check("I undo right after closing a new tab", n == 1, n)
+    n = undo_at_once("UndoFastOne", "UndoFastTwo"); check("I undo right after a tab changed page", n == 1, n)
     ex("if (window.__selBefore?.isConnected) gBrowser.selectedTab = window.__selBefore")
 
     # H. Terminal theme screenshot of the undo row.
