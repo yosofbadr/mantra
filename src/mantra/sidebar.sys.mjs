@@ -767,10 +767,9 @@ export class BrowseMode {
   #load(count) {
     const tabs = this.#targets(count).flatMap(row => (isFolder(row) ? Ops.folderTabs(row) : isTab(row) ? [row] : []));
     if (!tabs.length) return;
-    const { gBrowser } = this.#win;
     for (const tab of tabs) {
       this.#thumbs.delete(tab);
-      gBrowser.reloadTab(tab);
+      Ops.reloadTab(this.#win, tab);
     }
     this.#selected.clear();
     this.#refreshWhenLoaded(tabs);

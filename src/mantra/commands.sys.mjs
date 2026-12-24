@@ -372,7 +372,7 @@ export function buildCommands(win, helpers) {
       actions: [
         { label: "Switch to tab", hint: "↵", run: () => Sources.switchToTab(win, t) },
         { label: "Unload tab", hint: "⌘U", keep: true, run: () => unload(t) },
-        { label: "Reload tab", keep: true, run: () => (win.gBrowser.reloadTab(t), refreshSoon()) },
+        { label: "Reload tab", keep: true, run: () => (Ops.reloadTab(win, t), refreshSoon()) },
         { label: "Close tab", keep: true, danger: true, run: () => {
           const undo = Undo.beforeClose(win, [t]);
           win.gBrowser.removeTab(t, { animate: true });

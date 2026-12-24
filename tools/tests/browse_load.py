@@ -8,6 +8,7 @@ Test profile only, runs in the background. Tabs are data: pages."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
+from harness import _aex
 
 results = []
 def check(name, ok, detail=""):
@@ -60,9 +61,10 @@ try:
     check("B card shows a picture after loading", c and c["canvas"] and not c["none"] and c["title"] == "M7 2", c)
     shot("browse-load")
 
-    ex("gBrowser.discardBrowser(window.__m7t2)"); time.sleep(0.6)
+    # Saves the tab's title first, as Mantra's own unload does.
+    _aex("await gBrowser.explicitUnloadTabs([window.__m7t2])"); wait_titles("M7 1", "M7 2"); time.sleep(0.6)
     # Zen lists new tabs at the top: 3, 2, 1. 2r on M7 2 covers 2 and 1.
-    go("M7 2")
+    check("C highlight on the unloaded tab", go("M7 2") and pending(1) and pending(2), (hl(), pending(1), pending(2)))
     keys("2", "r", wait=0.5)
     wait_until("return !window.__m7t1.hasAttribute('pending') && !window.__m7t2.hasAttribute('pending')")
     check("C 2r loads two tabs", not pending(1) and not pending(2), (pending(1), pending(2)))

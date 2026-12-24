@@ -109,6 +109,26 @@ export function closeTabs(win, tabs) {
   return valid.length;
 }
 
+// Reloads a tab, or loads it when it is unloaded. An unloaded tab has no
+// browser. Firefox makes one and then puts the tab's history back, and a
+// reload that comes before that is done leaves the tab unloaded for good.
+export function reloadTab(win, tab) {
+  if (!live(tab)) return;
+  const { gBrowser } = win;
+  if (tab.linkedPanel || !gBrowser.insertBrowser) {
+    gBrowser.reloadTab(tab);
+    return;
+  }
+  const load = () => {
+    clearTimeout(timer);
+    tab.removeEventListener("SSTabRestoring", load);
+    if (live(tab) && tab.hasAttribute("pending")) gBrowser.reloadTab(tab);
+  };
+  const timer = setTimeout(load, 5000);
+  tab.addEventListener("SSTabRestoring", load);
+  gBrowser.insertBrowser(tab);
+}
+
 // Firefox picks another tab first if the current one is unloaded.
 export async function unloadTabs(win, tabs) {
   const valid = tabs.filter(t => live(t) && !t.hasAttribute("pending"));
