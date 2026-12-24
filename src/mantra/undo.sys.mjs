@@ -42,8 +42,35 @@ export async function undoLast(win) {
 
 // Section: closing
 
+const SAVE_WAIT = 5000; // ms
+const EMPTY = new Set(["", "about:blank", "about:home", "about:newtab", "about:privatebrowsing"]);
 const urlOf = tab => tab.linkedBrowser?.currentURI?.spec ?? "";
+// saved: false for an empty tab, which Firefox doesn't keep.
+const page = tab => {
+  const url = urlOf(tab);
+  return { tab, url, saved: !EMPTY.has(url) };
+};
 const closedUrl = c => c.state?.entries?.[(c.state.index ?? 1) - 1]?.url ?? c.state?.entries?.at(-1)?.url ?? "";
+
+// Pairs closed entries with the tabs they were: [closedId, tab]. Firefox
+// adds a tab to its closed list, or updates its address there, only once the
+// page has sent its last history. On a busy Mac that can take over a second,
+// so this waits for tabs that aren't there yet.
+async function whenSaved(pages, closed) {
+  const end = Date.now() + SAVE_WAIT;
+  for (;;) {
+    const missing = [...pages];
+    const pairs = [];
+    for (const c of closed()) {
+      const i = missing.findIndex(p => p.url === closedUrl(c));
+      if (i < 0) continue;
+      pairs.push([c.closedId, missing[i].tab]);
+      missing.splice(i, 1);
+    }
+    if (!missing.some(p => p.saved) || Date.now() > end) return pairs;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
 
 // Call just before closing tabs. Firefox closes them a moment later, so
 // the closed-tab ids aren't known yet. Undo looks for closed entries that
@@ -57,17 +84,9 @@ export function beforeClose(win, tabs) {
   const items = snapshot(win, valid);
   const wasSelected = valid.find(t => t.selected) ?? null;
   // Read now: a closed tab has no browser left.
-  const urls = valid.map(tab => ({ tab, url: urlOf(tab) }));
+  const pages = valid.map(page);
   return async () => {
-    const want = [...urls];
-    const pairs = [];
-    for (const c of ss.getClosedTabDataForWindow(win)) {
-      if (before.has(c.closedId)) continue;
-      const i = want.findIndex(w => w.url === closedUrl(c));
-      if (i < 0) continue;
-      pairs.push([c.closedId, want[i].tab]);
-      want.splice(i, 1);
-    }
+    const pairs = await whenSaved(pages, () => ss.getClosedTabDataForWindow(win).filter(c => !before.has(c.closedId)));
     const zw = win.gZenWorkspaces;
     const selected = win.gBrowser.selectedTab;
     const activeWs = zw?.activeWorkspace;
@@ -115,10 +134,12 @@ export function beforeFolderDelete(win, folder, closing) {
     after: folder.previousElementSibling,
     tabs: (folder.allItemsRecursive ?? folder.tabs ?? []).filter(t => t.localName === "tab" && realTab(t)),
   };
+  const pages = closing ? info.tabs.map(page) : [];
   return async () => {
     let tabs = info.tabs.filter(live);
     let group = null;
     if (closing) {
+      await whenSaved(pages, () => win.SessionStore.getClosedTabGroups({ sourceWindow: win }).find(g => g.id === info.id)?.tabs ?? []);
       group = win.SessionStore.undoCloseTabGroup(win, info.id);
       tabs = [...(group?.tabs ?? [])].filter(realTab);
     }

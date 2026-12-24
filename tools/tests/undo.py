@@ -1,7 +1,8 @@
 """Undo: one undo for each bulk change. Bulk close (Cmd+Z in the
 palette), bulk move to a workspace, bulk pin, new folder, sort, close
-duplicates (across workspaces), and the undo command's label. Test profile
-only, runs in the background and removes only the tabs it made."""
+duplicates (across workspaces), undo right after closing, and the undo
+command's label. Test profile only, runs in the background and removes only
+the tabs it made."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from harness import *
 
@@ -37,7 +38,7 @@ LAYOUT = """return gZenWorkspaces.allStoredTabs.filter(t => !t.hasAttribute('zen
 def layout(): return ex(LAYOUT)
 def order(): return ex("return gBrowser.tabs.filter(t => !t.hasAttribute('zen-empty-tab')).map(t => t.label)")
 
-PROBES = "['UndoProbeA','UndoProbeB','UndoProbeC','UndoDup']"
+PROBES = "['UndoProbeA','UndoProbeB','UndoProbeC','UndoDup','UndoFast','UndoFastOne','UndoFastTwo']"
 def cleanup():
     ex(f"""for (const f of document.querySelectorAll('zen-folder')) if (f.label === 'Undo probe' || [...f.tabs].some(t => {PROBES}.includes(t.label))) f.delete();
     gBrowser.removeTabs(gZenWorkspaces.allStoredTabs.filter(t => {PROBES}.includes(t.label)));"""); time.sleep(1.5)
@@ -111,6 +112,7 @@ try:
     ex(f"""const add = () => gBrowser.addTrustedTab('{page('UndoDup')}', {{inBackground: true}});
     window.__selBefore = gBrowser.selectedTab; const keep = add(); add(); const away = add();
     setTimeout(() => {{ gBrowser.selectedTab = keep; if ('{test_ws}') gZenWorkspaces.moveTabsToWorkspace([away], '{test_ws}'); }}, 600);"""); time.sleep(2)
+    wait_until("return gZenWorkspaces.allStoredTabs.filter(t => t.label === 'UndoDup').length === 3", 15)
     before = layout()
     ex("mantra.run('tab.dedup')"); time.sleep(0.5); act(ENTER); time.sleep(1.5)
     left = ex("return gZenWorkspaces.allStoredTabs.filter(t => t.label === 'UndoDup').length")
@@ -126,6 +128,26 @@ try:
     cmdk(); time.sleep(0.4); typ("abc"); cmd_z()
     check("G Cmd+Z after reopening the palette doesn't undo", ex("return gBrowser.tabs.filter(t => t.label === 'UndoDup').length") == 0)
     close_palette()
+
+    # I. Undo right after closing, before Firefox has saved the closed tab:
+    # a tab that just loaded, and one that just went to another page.
+    def undo_at_once(title, then=None):
+        ex(f"window.__fast = gBrowser.addTrustedTab(\"{page(title)}\", {{inBackground: false}})")
+        wait_titles(title)
+        if then:
+            ex(f"window.__fast.linkedBrowser.fixupAndLoadURIString(\"{page(then)}\", {{triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal()}})")
+            wait_titles(then)
+        ex("mantra.run('tab.close'); mantra.run('mantra.undo')")
+        for _ in range(60):
+            if toast().startswith("Undone"): break
+            time.sleep(0.1)
+        time.sleep(0.5)
+        n = ex(f"return gBrowser.tabs.filter(t => !t.closing && t.label === '{then or title}').length")
+        ex(f"gBrowser.removeTabs(gBrowser.tabs.filter(t => ['{title}', '{then}'].includes(t.label)))"); time.sleep(0.5)
+        return n
+    check("I undo right after closing a new tab", undo_at_once("UndoFast") == 1)
+    check("I undo right after a tab changed page", undo_at_once("UndoFastOne", "UndoFastTwo") == 1)
+    ex("if (window.__selBefore?.isConnected) gBrowser.selectedTab = window.__selBefore")
 
     # H. Terminal theme screenshot of the undo row.
     ex("mantra.run('mantra.theme')"); time.sleep(0.5)

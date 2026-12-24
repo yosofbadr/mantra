@@ -8,6 +8,7 @@ D: 2 deletes the folder and keeps its tabs. u puts the folder back.
 E: 1 deletes the folder and closes its tabs. u reopens them in a Zen
    folder with the same name, with no plain tab group left over.
 F: a click on a choice works too.
+G: u right after 1, on a folder with a subfolder, loses no tab.
 Test profile only, runs in the background. Tabs are data: pages."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -105,6 +106,25 @@ return { outline: cs.outlineStyle, width: cs.outlineWidth, bg: cs.backgroundColo
     keys("x", wait=0.4)
     ex("[...document.querySelectorAll('#mantra-browse-confirm .mantra-bc-opt')].find(o => o.textContent.includes('keep')).click()"); time.sleep(1.0)
     check("F click keeps the tabs", folder() is None and open_tabs() == ["M8 a", "M8 b", "M8 outside"] and card() is None, (folder(), open_tabs()))
+
+    # G. Delete a folder with a subfolder, and undo before Firefox has saved
+    # the closed tabs.
+    close_all()
+    ex("""for (const x of [...document.querySelectorAll('zen-folder')]) if (x.label === 'M8 Folder') x.unpackTabs();
+for (const t of [...gBrowser.tabs]) if (['M8 a', 'M8 b'].includes(t.label)) gBrowser.removeTab(t)"""); time.sleep(0.8)
+    make_folder()
+    ex(f"window.__m8c = gBrowser.addTrustedTab({json.dumps(page('M8 c'))})"); wait_titles("M8 c")
+    ex("""const f = [...document.querySelectorAll('zen-folder')].find(x => x.label === 'M8 Folder');
+gBrowser.pinTab(window.__m8c);
+gZenFolders.createFolder([window.__m8c], { label: 'M8 Sub', renameFolder: false, insertAfter: f.groupContainer.lastElementChild })"""); time.sleep(0.8)
+    nested = ex("return [...document.querySelectorAll('zen-folder zen-folder')].map(x => x.label)")
+    check("G setup subfolder", nested == ["M8 Sub"], nested)
+    check("G browse to folder", browse_to_folder())
+    keys("x", wait=0.4)
+    t0 = time.time(); keys("1", "u", wait=0)
+    wait_until("return document.getElementById('mantra-toast')?.textContent.startsWith('Undone')", 10); took = time.time() - t0; time.sleep(0.8)
+    check("G undo right after deleting reopens every tab", open_tabs() == ["M8 a", "M8 b", "M8 c", "M8 outside"], open_tabs())
+    check("G undo doesn't wait for nothing", took < 4, round(took, 1))
 finally:
     close_all()
     ex("for (const f of [...document.querySelectorAll('zen-folder, tab-group')]) if (f.label === 'M8 Folder') f.isZenFolder ? f.delete() : gBrowser.removeTabGroup(f)")
