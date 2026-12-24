@@ -2,7 +2,7 @@
 
 ## 0.1.0 (2026-12-23)
 
-First public version, a beta.
+First public version.
 
 - Palette for tabs, commands, web apps, bookmarks, history and closed tabs, with filters, site search, split view from the search box, bulk actions, favorites and aliases
 - `⌘T` and `⌘L` search and address box

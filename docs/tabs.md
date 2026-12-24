@@ -6,6 +6,8 @@ Chords are written `⌘. t o`: press `⌘.`, let go, then `t` and `o`. [Keys](ke
 
 `⌘. e` moves the keys to the sidebar. A highlight starts on the current tab. Moving it doesn't switch tabs. The number on each row is its distance from the highlight, so you can read off `3j`. A card beside the sidebar previews the highlighted tab or folder.
 
+![A highlighted tab in the sidebar with its preview card](images/browse.png)
+
 | Key | Action |
 |---|---|
 | `j` `k` or `↓` `↑` | Move, with a count: `5j` |
