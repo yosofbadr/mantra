@@ -757,7 +757,7 @@ export function buildCommands(win, helpers) {
   // The YouTube video on screen, or null.
   const currentVideo = () => Transcript.site.id(Sources.tabUrl(tab()));
   const askVideo = (label, verb, flow, submit) => ui.ask({
-    crumb: "YouTube transcript",
+    crumb: "YouTube link",
     placeholder: "Paste a YouTube link…",
     hint: "Paste a YouTube link, then press Enter",
     label: text => (Transcript.site.id(text) ? label : "That isn't a link to a YouTube video"),
@@ -771,10 +771,24 @@ export function buildCommands(win, helpers) {
   });
   const copyTranscript = async (id, t = null) => {
     toast("Getting the transcript…");
-    copyText(Transcript.plainText(await Transcript.read(win, id, t)), "transcript");
+    transcriptCopy(await Transcript.read(win, id, t), Config.getConfig().transcriptTimes).run();
   };
+  const transcriptCopy = (found, times) => {
+    const what = times ? "transcript with times" : "transcript";
+    return { label: `Copy ${what}`, run: () => copyText(times ? Transcript.timedText(found) : Transcript.plainText(found), what) };
+  };
+  // `first` is the transcript YouTube gives when you don't ask for a language.
+  const pickLanguage = (id, t, found, first) => ui.pick({
+    crumb: "Language",
+    placeholder: "Pick a language…",
+    empty: "No language matches that.",
+    items: () => Transcript.otherLanguages(win, found)
+      .map(code => ({ code, name: Transcript.languageName(code) }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(({ code, name }) => ({ key: `language:${code}`, title: name, glyph: "文", flow: true, label: "Show transcript", run: () => (code === first.language ? showTranscript(id, t) : showTranscript(id, t, code, first)) })),
+  });
   // Shows the step right away and fills it in, because a link takes a while.
-  const showTranscript = (id, t = null) => {
+  const showTranscript = (id, t = null, wanted = "", first = null) => {
     let found = null;
     let failed = "";
     const go = async line => {
@@ -787,35 +801,47 @@ export function buildCommands(win, helpers) {
       }
       Sources.openUrl(win, Transcript.site.url(id, line.time), "tab");
     };
-    const rows = () => found.lines.map((line, i) => ({
+    const setTimes = on => Config.setConfigValue("transcriptTimes", on)
+      .catch(error => toast(error?.toast ? error.message : "Can't save the setting"))
+      .then(() => ui.refresh());
+    const rows = (times = Config.getConfig().transcriptTimes) => found.lines.map((line, i) => ({
       key: `transcript:${i}`,
       title: line.text,
       glyph: "¶",
-      acc: Page.timeText(line.time),
-      pv: { title: line.text },
+      acc: times ? Page.timeText(line.time) : "",
+      pv: { title: line.text, meta: [["Time", Page.timeText(line.time)]] },
       actions: [
         { label: "Play from here", hint: "↵", run: () => go(line) },
-        { label: "Copy transcript", hint: "⌘↵", run: () => copyText(Transcript.plainText(found), "transcript") },
-        { label: "Copy transcript with times", run: () => copyText(Transcript.timedText(found), "transcript with times") },
+        { ...transcriptCopy(found, times), hint: "⌘↵" },
+        { ...transcriptCopy(found, !times), label: `Copy transcript ${times ? "without" : "with"} times` },
+        { label: "Copy as subtitles (SRT)", run: () => copyText(Transcript.srtText(found), "subtitles") },
         { label: "Copy this line", run: () => copyText(line.text, "line") },
         { label: "Copy link to this moment", run: () => copyText(Transcript.site.url(id, line.time), "link") },
+        { label: times ? "Hide times" : "Show times", keep: true, run: () => setTimes(!times) },
+        ...(Transcript.otherLanguages(win, found).length ? [{ label: "Change language…", flow: true, run: () => pickLanguage(id, t, found, first ?? found) }] : []),
       ],
     }));
+    const get = () => {
+      failed = "";
+      Transcript.read(win, id, t, wanted, first).then(answer => (found = answer)).catch(error => {
+        failed = error?.toast ? error.message : "Couldn't get the transcript";
+        if (!error?.toast) logError("transcript failed", error);
+      }).then(() => ui.refresh());
+    };
     ui.pick({
-      crumb: "YouTube transcript",
+      crumb: wanted ? Transcript.languageName(wanted) : "YouTube transcript",
       placeholder: "Search what is said…",
       empty: "Nothing said matches that.",
       filter: "words",
       note: () => (found ? `${found.title} · ${plural(found.lines.length, "line")}` : ""),
       items: () => {
         if (found) return rows();
-        return [{ key: "transcript:wait", always: true, title: failed || "Getting the transcript…", glyph: failed ? "!" : "…", run: () => {}, label: "Close" }];
+        return [failed
+          ? { key: "transcript:failed", always: true, title: failed, glyph: "!", label: "Try again", keep: true, run: get }
+          : { key: "transcript:wait", always: true, title: "Getting the transcript…", glyph: "…", label: "Close", run: () => {} }];
       },
     });
-    Transcript.read(win, id, t).then(answer => (found = answer), error => {
-      failed = error?.toast ? error.message : "Couldn't get the transcript";
-      if (!error?.toast) logError("transcript failed", error);
-    }).then(() => ui.refresh());
+    get();
   };
   // "▶ 1:23 / 4:56 · 1.5× · muted"
   const mediaText = (t, s) => {

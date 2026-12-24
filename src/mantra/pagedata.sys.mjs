@@ -289,11 +289,28 @@ function transcriptLine(row) {
   return stamp === undefined || !text ? null : { time: stamp, text };
 }
 
+// The languages the video has captions in, from the page's own player. The
+// first is the one YouTube shows when it has none in the page's language: the
+// captions of the default sound track, which dubbed videos have many of.
+function captionLanguages(doc, video) {
+  try {
+    const answer = doc.getElementById("movie_player").wrappedJSObject.getPlayerResponse();
+    if (answer.videoDetails.videoId !== video) return [];
+    const { captionTracks, audioTracks, defaultAudioTrackIndex } = answer.captions.playerCaptionsTracklistRenderer;
+    const sound = audioTracks?.[defaultAudioTrackIndex ?? 0];
+    const own = captionTracks[sound?.defaultCaptionTrackIndex ?? sound?.captionTrackIndices?.[0] ?? 0];
+    return Array.from([...(own ? [own] : []), ...captionTracks], track => String(track.languageCode).slice(0, 20)).slice(0, 300);
+  } catch {
+    return [];
+  }
+}
+
 // What the page has so far for `video`: { ready, title, lines, opened,
-// refused }. ready: the page shows this video. open: click "Show transcript"
-// when the panel isn't open yet; opened says that it did.
+// refused, language, languages }. ready: the page shows this video. open:
+// click "Show transcript" when the panel isn't open yet; opened says that it
+// did. language: what the page is in.
 export function transcript(doc, video, open) {
-  const answer = { ready: false, title: "", lines: [], opened: false, refused: "" };
+  const answer = { ready: false, title: "", lines: [], opened: false, refused: "", language: "", languages: [] };
   const player = doc.querySelector("ytd-watch-flexy");
   if (player?.hasAttribute("player-unavailable")) {
     answer.refused = clean(doc.querySelector("yt-player-interstitial-renderer .interstitialViewModelTextTitle, yt-player-error-message-renderer #reason")?.textContent, 200);
@@ -307,6 +324,8 @@ export function transcript(doc, video, open) {
   const panel = transcriptPanel(doc);
   if (panel) {
     answer.lines = [...panel.querySelectorAll(TRANSCRIPT_LINE)].slice(0, MAX_TRANSCRIPT_LINES).map(transcriptLine).filter(Boolean);
+    answer.language = doc.documentElement.lang.slice(0, 20);
+    answer.languages = captionLanguages(doc, video);
   } else {
     const button = doc.querySelector(TRANSCRIPT_BUTTON);
     if (button && open) {

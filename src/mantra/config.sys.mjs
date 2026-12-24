@@ -46,6 +46,8 @@ export const DEFAULTS = Object.freeze({
   browsePreview: true,
   // A line with the tab's memory in the tooltip when you hover a tab.
   tabMemory: true,
+  // Times beside the lines of a YouTube transcript, and in the text you copy.
+  transcriptTimes: false,
   // What the palette's main search lists. A prefix (# history, * bookmarks,
   // < closed, @ tabs, > commands) still searches a kind that is off here.
   search: { tabs: true, commands: true, workspaces: true, apps: true, bookmarks: true, history: true, closed: true },
@@ -185,7 +187,7 @@ export function parseShortcut(text) {
   return result;
 }
 
-const BOOLEANS = ["vim", "tabNumbers", "browsePreview", "tabMemory"];
+const BOOLEANS = ["vim", "tabNumbers", "browsePreview", "tabMemory", "transcriptTimes"];
 const CHOICES = {
   space: ["dual", "leader"],
   theme: ["clean", "terminal"],

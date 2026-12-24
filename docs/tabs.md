@@ -88,13 +88,20 @@ Restored tabs stay unloaded until you select them. Only web, file, `about:`, dat
 
 Open the palette and type `transcript`:
 
-- **YouTube transcript…** lists what is said in the video on screen, with times. Type to search for words. `Enter` plays from that line, and `⌘Enter` copies the whole transcript. `⌘K` has the other copies: with times, one line, or a link to that moment. When the tab isn't on a video, it asks for a link.
+- **YouTube transcript…** lists what is said in the video on screen. Type to search for words. `Enter` plays from that line, and `⌘Enter` copies the whole transcript. When the tab isn't on a video, it asks for a link.
 - **YouTube transcript from a link…** does the same for a link you paste. No tab opens.
 - **Copy YouTube transcript** copies the text in one step.
 
-These have no keys until you [add some](config.md). Mantra reads the transcript YouTube shows under "Show transcript", in the language YouTube picks. A video without captions has none.
+In the list, `⌘K` has more:
 
-For a link, and for a Short, Mantra loads the video's page out of sight, reads it and drops it. YouTube sees a visit with your usual cookies, but nothing plays and it isn't added to your browser history. In a private window it doesn't do this, so only an open video page works there.
+- **Show times** puts the time beside each line, and in the text you copy. Mantra remembers it. It is also **Transcript times** in the settings.
+- **Change language…** lists the other languages the video has captions in.
+- **Copy as subtitles (SRT)** makes text you can save as a subtitle file. YouTube only says when a line starts, so Mantra works out when it ends.
+- **Copy this line**, or a link to that moment.
+
+These commands have no keys until you [add some](config.md). Mantra reads the transcript YouTube shows under "Show transcript", in the language YouTube picks. A video without captions has none. The last 20 transcripts stay in memory until you quit Zen, so opening one again is instant.
+
+For a link, a Short or another language, Mantra loads the video's page out of sight, reads it and drops it. YouTube sees a visit with your usual cookies, but nothing plays and it isn't added to your browser history. In a private window it doesn't do this, so only an open video page works there.
 
 ### Memory in the tooltip
 

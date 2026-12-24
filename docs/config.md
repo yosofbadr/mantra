@@ -29,6 +29,7 @@ To find the profile folder, open `about:profiles` in Zen.
 | `tabNumbers` | `true` | Numbers beside the rows in browse mode |
 | `browsePreview` | `true` | Preview card in browse mode |
 | `tabMemory` | `true` | Memory in a tab's tooltip |
+| `transcriptTimes` | `false` | Times in a YouTube transcript, on screen and when you copy it |
 | `afterClose` | `"zen"` | Which tab shows after you close one: `"zen"` decides, `"last"` used, or `"parent"`, the tab that opened it |
 | `duplicates` | `"notify"` | The toast when a new tab's page is already open. `"off"` turns it off. |
 | `snapshots` | `10` | How many snapshots to keep. `0` turns them off. |
