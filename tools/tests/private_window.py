@@ -30,7 +30,7 @@ def on_disk(word):
 def pick(text):
     cmdk(); wait_until("const p = document.getElementById('mantra-pal'); return p && !p.hidden", 5)
     typ(text); wait_until("return document.querySelectorAll('#mantra-pal .zp-row').length > 0", 5)
-    row = ex(state)["rows"][:1]; act(ENTER); time.sleep(0.8); return row
+    now = ex(state); act(ENTER); time.sleep(0.8); return [now["sel"], now["rows"]]
 
 home = m.cmd("WebDriver:GetWindowHandle")["value"]
 saved = ex(f"return {STORE}.get('snapshots')")
@@ -49,6 +49,9 @@ try:
     time.sleep(1.5)
     ex("""for (const t of ['PrivAlpha', 'PrivBeta']) gBrowser.addTrustedTab(`data:text/html,<title>${t}</title>${t}`, { inBackground: true })""")
     wait_until("return gBrowser.tabs.filter(t => t.label.startsWith('Priv')).length === 2", 10)
+    # While the window starts, Zen can select a tab the test just opened. The
+    # palette puts the tab on screen below the web search.
+    ex("gBrowser.selectedTab = gBrowser.tabs.find(t => !t.label.startsWith('Priv'))")
     row = pick("PrivAlpha")
     check("A the palette switches to a tab", ex("return gBrowser.selectedTab.label") == "PrivAlpha", [row, ex("return gBrowser.tabs.map(t => t.label)")])
     pick("@PrivBeta")
