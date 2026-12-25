@@ -52,6 +52,9 @@ try:
     # While the window starts, Zen can select a tab the test just opened. The
     # palette puts the tab on screen below the web search.
     ex("gBrowser.selectedTab = gBrowser.tabs.find(t => !t.label.startsWith('Priv'))")
+    # A new window can open with the address box, where ⌘K shows actions.
+    if ex(state)["open"]: act(ESC)
+    check("A the palette is closed to begin with", wait_until("return document.getElementById('mantra-pal')?.hidden !== false", 5), ex(state))
     row = pick("PrivAlpha")
     check("A the palette switches to a tab", ex("return gBrowser.selectedTab.label") == "PrivAlpha", [row, ex("return gBrowser.tabs.map(t => t.label)")])
     pick("@PrivBeta")
