@@ -8,6 +8,10 @@
   "createdAt": "2026-11-29",
   "updatedAt": "2026-12-25",
   "fork": ["zen"],
+  "os": ["macos"],
+  "tags": ["command palette", "keyboard", "shortcuts", "vim", "tabs", "sidebar", "productivity"],
+  "readme": "https://raw.githubusercontent.com/yosofbadr/mantra/main/README.md",
+  "image": "https://raw.githubusercontent.com/yosofbadr/mantra/main/docs/images/palette.png",
   "scripts": {
     "src/mantra/mantra.sys.mjs": {},
     "src/mantra/mantra.uc.js": {
