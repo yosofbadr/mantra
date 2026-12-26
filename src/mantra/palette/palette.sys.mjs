@@ -1025,7 +1025,7 @@ class Palette {
     if (phrase === "settings" || phrase === "mantra settings") {
       const command = this.#commandItems().find(item => item.command?.id === "mantra.settings");
       if (command) items.push({ ...command, title: "Mantra Settings" });
-    } else if (/^(?:toggle )?(?:developer|dev) ?mod(?:e)?$/.test(phrase)) {
+    } else if (/^(?:toggle )?(?:developer|dev) ?mode$/.test(phrase)) {
       const command = this.#commandItems().find(item => item.command?.id === "ui.developerMode");
       if (command) items.push(command);
     }
@@ -1485,7 +1485,7 @@ class Palette {
     const named = hit => {
       if (words > 1) return false;
       const host = Sources.hostOf(hit.url ?? "");
-      // Any part of the name but the ending: "sunsama" names app.sunsama.com.
+      // Any part of the name but the ending: "slack" names app.slack.com.
       if (host.split(".").slice(0, -1).some(part => part.startsWith(terms[0]))) return true;
       return !!hit.bookmarked && (hit.item.title || "").toLowerCase().startsWith(terms[0]);
     };

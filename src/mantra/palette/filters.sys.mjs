@@ -1,6 +1,6 @@
 // Filters in the palette query, combined with fuzzy text:
 //   is:audio is:muted is:unloaded is:loaded is:dup is:pinned is:essential
-//   is:split is:glance  ws:<name>  site:<host>  in:folder  in:<folder name>
+//   is:split  ws:<name>  site:<host>  in:folder  in:<folder name>
 //   age:>3d  age:<2h  (m, h, d, w)
 // A leading "-" negates one: -site:youtube.com. Only these keys count as
 // filters, so "localhost:3000" stays plain text. Pure functions: the
@@ -72,7 +72,7 @@ export function hasFilters(query) {
 }
 
 // facts: { url, host, playing, muted, pending, pinned, essential, split,
-//          glance, folders: [names, outermost first], ws, lastAccessed, dup }
+//          folders: [names, outermost first], ws, lastAccessed, dup }
 export function test(filter, facts, now = Date.now()) {
   const result = check(filter, facts, now);
   return filter.neg ? !result : result;

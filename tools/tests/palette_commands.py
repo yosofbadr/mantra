@@ -87,9 +87,9 @@ try:
     # E. Rename the workspace, then put the name back.
     old = ex("return gZenWorkspaces.getActiveWorkspaceFromCache().name")
     leader(TAB, "r"); show("E ws ask:")
-    typ("Space X"); act(ENTER); time.sleep(0.5)
+    typ("Workspace X"); act(ENTER); time.sleep(0.5)
     new = ex("return gZenWorkspaces.getActiveWorkspaceFromCache().name")
-    check("E workspace renamed", new == "Space X", new)
+    check("E workspace renamed", new == "Workspace X", new)
     ex(f"const ws = gZenWorkspaces.getActiveWorkspaceFromCache(); ws.name = {old!r}; gZenWorkspaces.saveWorkspace(ws);")
 
     # F. Split view commands.

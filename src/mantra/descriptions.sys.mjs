@@ -241,6 +241,7 @@ export const DESCRIPTIONS = {
   "ui.compact": "Turns compact mode on or off, which hides the sidebar and toolbar until you hover.",
   "ui.fullscreen": "Fills the whole screen with this window, or returns it to its normal size.",
   "ui.themePicker": "Opens Zen's theme picker to change the window's colors and gradient.",
+  "ui.developerMode": "Turns Zen's Developer Mode on or off for this site.",
   "mantra.settings": "Opens Mantra's settings. Arrow keys change a value, ⌫ puts back the default.",
   "mantra.tabNumbers": "Shows or hides the relative numbers beside tabs in sidebar browse mode.",
   "mantra.reuseTabs": "Turns automatic reuse of open tabs on or off and saves the choice in the config file.",

@@ -44,15 +44,15 @@ await PlacesUtils.history.insertMany([
   { url: %s, title: 'M6 how to fix the sink', visits: v(60000) },
   { url: %s, title: 'm6 zebra query - Search', visits: v(120000) }]);""" % (json.dumps(HIST[0]), json.dumps(SERP)))
     ex(f"window.__m4z = gBrowser.addTrustedTab({json.dumps(page('M4 Zebra notes'))})")
-    ex(f"window.__m4m = gBrowser.addTrustedTab({json.dumps(page('M4 Mattermost is an open source platform for secure collaboration'))})")
+    ex(f"window.__m4m = gBrowser.addTrustedTab({json.dumps(page('M4 Almanac is an open source platform for team collaboration'))})")
     ex("gBrowser.selectedTab = window.__m4m"); time.sleep(0.8)
 
-    r = rows("open source notion mail")
+    r = rows("open source moon mail")
     check("A web search first and selected", r and r[0]["kind"] == "web" and r[0]["cur"], r[:3])
-    check("A loose tab still listed below", any(x["kind"] == "tab" and "Mattermost" in x["title"] for x in r[1:]), r)
+    check("A loose tab still listed below", any(x["kind"] == "tab" and "Almanac" in x["title"] for x in r[1:]), r)
 
-    r = rows("mattermost open")
-    check("B current tab below the web search", r and r[0]["kind"] == "web" and any("Mattermost" in (x["title"] or "") for x in r[1:]), r[:3])
+    r = rows("almanac open")
+    check("B current tab below the web search", r and r[0]["kind"] == "web" and any("Almanac" in (x["title"] or "") for x in r[1:]), r[:3])
 
     r = rows("zebra notes")
     check("C whole-word match stays first", r and r[0]["kind"] == "tab" and r[0]["title"] == "M4 Zebra notes" and r[0]["cur"], r[:3])

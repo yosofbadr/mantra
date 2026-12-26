@@ -129,7 +129,7 @@ try:
     ex("""window.__i1DevPrincipal = Services.scriptSecurityManager.createContentPrincipal(gBrowser.currentURI, {});
     window.__i1DevPermission = Services.perms.getPermissionObject(window.__i1DevPrincipal, 'zen-developer-mode', true);""")
     was_dev = ex("return gBrowser.selectedTab.hasAttribute('zen-developer-mode')")
-    for query, expected in [("developermod", not was_dev), ("developer mode", was_dev)]:
+    for query, expected in [("dev mode", not was_dev), ("developer mode", was_dev)]:
         new_tab()
         act(*query); time.sleep(0.4)
         found = ex("return document.querySelector('#mantra-pal .zp-row.cur .zp-title')?.textContent")

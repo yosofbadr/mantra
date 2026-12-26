@@ -1556,7 +1556,7 @@ export function buildCommands(win, helpers) {
       const enabled = !toolbar.isDeveloperModeAllowed(uri);
       toolbar.setDeveloperModeAllowed(uri, enabled);
       toast(enabled ? "Developer Mode on for this site" : "Developer Mode off for this site");
-    }, { when: developerModeForSite, keywords: "dev mode devmode developermod developer toolbar localhost" }),
+    }, { when: developerModeForSite, keywords: "dev mode devmode developer toolbar localhost" }),
     C("mantra.cheatsheet", "Keyboard shortcuts", "View", () => helpers.cheatSheet(), { keywords: "cheat sheet help keys bindings" }),
     C("mantra.settings", "Settings", "View", () => helpers.settings(), { keywords: "preferences options customise customize configure" }),
     C("mantra.vim", "Vim layer on or off", "View", () => helpers.toggleVim()),
