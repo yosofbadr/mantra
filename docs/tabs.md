@@ -64,7 +64,7 @@ You can also drag panes and cells with the mouse. One undo restores the layout f
 - **Stash** saves tabs to a named list and closes them: one tab (`⌘. t x`), the workspace's unpinned tabs (`⌘. t X`), or tabs you marked in the palette. `⌘. t l` brings back a list or one tab.
 - **Old tabs** (`⌘. t o`) groups tabs by when you last used them, to close, unload or stash.
 - **By site** (`⌘. t s`) and **by memory** (`⌘. t m`).
-- **Duplicates.** `⌘. t d` closes extra copies. When you open a page that's already open, a toast says where the other copy is, and `⌘. g d` goes there.
+- **Duplicates.** `⌘. t d` closes extra copies. When you open a page that's already open in the same container, a toast says where the other copy is, and `⌘. g d` goes there. Set **Duplicate tabs** to **Reuse open tab** (or press `⌘. u d`) to close the new tab and switch to the open copy automatically; use **Duplicate tab** (`⌘. b c`), **Open a new copy** (`⌘↵` in the palette), or `⌘. u d` when you want a second copy.
 
 Mantra also repairs the pinned section. Zen sometimes leaves a normal tab among the pinned tabs, and every new tab then opens there. When that happens, Mantra moves the normal tabs back below.
 

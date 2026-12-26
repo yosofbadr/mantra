@@ -194,6 +194,7 @@ export const DEFAULT_KEYS = Object.freeze({
   "u a": "window.tasks",
   "u ,": "mantra.settings",
   "u n": "mantra.tabNumbers",
+  "u d": "mantra.reuseTabs",
   "u T": "mantra.theme",
   "u o": "mantra.openConfig",
   "u r": "mantra.reloadConfig",
@@ -1004,7 +1005,7 @@ export function buildCommands(win, helpers) {
     D("tab.new", "New tab", "Tabs", "cmd_newNavigatorTab"),
     C("tab.duplicate", "Duplicate tab", "Tabs", () => {
       const source = listTab();
-      gBrowser.selectedTab = gBrowser.duplicateTab(source, true, { tabIndex: source._tPos + 1 });
+      gBrowser.selectedTab = Tidy.allowCopy(gBrowser.duplicateTab(source, true, { tabIndex: source._tPos + 1 }));
     }),
     D("tab.pin", "Pin or unpin tab", "Tabs", "cmd_zenTogglePinTab"),
     C("tab.essential", "Add to or remove from Essentials", "Tabs", () => {
@@ -1560,6 +1561,7 @@ export function buildCommands(win, helpers) {
     C("mantra.settings", "Settings", "View", () => helpers.settings(), { keywords: "preferences options customise customize configure" }),
     C("mantra.vim", "Vim layer on or off", "View", () => helpers.toggleVim()),
     C("mantra.tabNumbers", "Tab numbers on or off", "View", () => helpers.toggleTabNumbers(), { keywords: "browse relative sidebar" }),
+    C("mantra.reuseTabs", "Reuse open tabs on or off", "View", () => helpers.toggleReuseTabs(), { keywords: "duplicates existing switch localhost" }),
     C("mantra.theme", "Switch menu theme (clean, terminal)", "View", () => helpers.toggleTheme()),
     C("mantra.openConfig", "Open Mantra config file", "View", () => helpers.openConfig()),
     C("mantra.reloadConfig", "Reload Mantra config", "View", () => helpers.reloadConfig()),

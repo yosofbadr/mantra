@@ -187,6 +187,14 @@
       await Config.setConfigValue("tabNumbers", on);
       toast(on ? "Tab numbers on" : "Tab numbers off");
     },
+    async toggleReuseTabs() {
+      const current = Config.getConfig().duplicates;
+      const on = current !== "reuse";
+      if (on) previousDuplicates = current;
+      const next = on ? "reuse" : previousDuplicates;
+      await Config.setConfigValue("duplicates", next);
+      toast(on ? "Reuse open tabs on" : "Reuse open tabs off");
+    },
     settings: () => openSettings(),
     async toggleTheme() {
       const next = Config.getConfig().theme === "clean" ? "terminal" : "clean";
@@ -847,16 +855,51 @@
     if (event.detail?.changed?.includes("soundplaying")) Page.noteSound(event.target);
   }
 
-  // Section: new tabs (URL rules, duplicate notice)
+  // Section: new tabs (URL rules, duplicate handling)
   // When a new tab's first web page matches a URL rule, the rule sends it
-  // to its workspace or container. Otherwise, when the page is already
-  // open in another tab, a toast says where. Restored and duplicated tabs
-  // don't count, nor tabs a chain or quickmark opened.
+  // to its workspace or container (or reuses an existing copy there when
+  // duplicates is "reuse"). Otherwise, when the page is already open in
+  // another tab in the same container, "notify" shows a toast and "reuse"
+  // closes the new tab and switches to the open one. Restored, duplicated
+  // and Mantra-placed tabs don't count.
 
+  let previousDuplicates = Config.DEFAULTS.duplicates;
   const freshTabs = new WeakSet();
+  const reusingTabs = new WeakSet();
+
+  function rememberDuplicates() {
+    const mode = Config.getConfig().duplicates;
+    if (mode !== "reuse") previousDuplicates = mode;
+  }
 
   function onTabRestoring(event) {
     freshTabs.delete(event.target);
+  }
+
+  function whereText(other) {
+    const wsId = other.getAttribute("zen-workspace-id");
+    const ws = Ops.workspaceList(window).find(w => w.uuid === wsId);
+    return other.hasAttribute("zen-essential") ? "your Essentials"
+      : ws && wsId !== window.gZenWorkspaces?.activeWorkspace ? `workspace ${ws.name}` : "this workspace";
+  }
+
+  async function reuseOpenTab(tab, other) {
+    if (!tab.isConnected || tab.closing || !other.isConnected || other.closing) return;
+    if (tab.pinned || tab.hasAttribute("zen-essential") || tab.hasAttribute("zen-glance-tab") || Ops.splitTabSet(window).has(tab)) return;
+    const selected = gBrowser.selectedTab === tab;
+    const where = whereText(other);
+    reusingTabs.add(tab);
+    try {
+      if (selected) {
+        const switched = await Sources.switchToTab(window, other);
+        if (!switched) return;
+      }
+      if (tab.isConnected && !tab.closing) gBrowser.removeTab(tab, { animate: false, skipSessionStore: true });
+      if (selected) toast(where === "this workspace" ? "Switched to open tab" : `Switched to open tab in ${where}`);
+      else toast(other === gBrowser.selectedTab ? "Already open in this tab" : `Already open in ${where}`);
+    } finally {
+      reusingTabs.delete(tab);
+    }
   }
 
   const duplicateListener = {
@@ -871,23 +914,49 @@
       }
       if (!/^https?$/.test(location?.scheme ?? "")) return;
       freshTabs.delete(tab);
-      if (Automation.placedByMantra(tab)) return;
-      const rule = Automation.findRule(Config.getConfig().rules ?? [], location);
+      if (Automation.placedByMantra(tab) || Tidy.isAllowedCopy(tab)) return;
+      const cfg = Config.getConfig();
+      const rule = Automation.findRule(cfg.rules ?? [], location);
       if (rule) {
+        if (cfg.duplicates === "reuse") {
+          const target = Automation.ruleTarget(window, tab, rule);
+          if (target) {
+            const copies = Tidy.otherCopies(window, tab, {
+              sameContainer: true,
+              url: location.spec,
+              userContextId: target.userContextId,
+              skip: reusingTabs,
+            });
+            const matching = target.workspaceId
+              ? copies.filter(t => t.getAttribute("zen-workspace-id") === target.workspaceId || t.hasAttribute("zen-essential"))
+              : copies;
+            const other = Tidy.bestCopy(window, matching, { fresh: freshTabs });
+            if (other) {
+              reuseOpenTab(tab, other).catch(error => Health.logError("reuse open tab failed", error));
+              return;
+            }
+          }
+        }
         Automation.applyRule(window, tab, rule, location)
           .then(text => text && toast(text))
           .catch(error => Health.logError("URL rule failed", error, rule.match));
         return;
       }
-      if (Config.getConfig().duplicates !== "notify") return;
-      const other = Tidy.otherCopies(window, tab)[0];
+      const mode = cfg.duplicates;
+      if (mode !== "notify" && mode !== "reuse") return;
+      const copies = Tidy.otherCopies(window, tab, {
+        sameContainer: true,
+        url: location.spec,
+        skip: reusingTabs,
+      });
+      const other = Tidy.bestCopy(window, copies, { fresh: freshTabs });
       if (!other) return;
-      const wsId = other.getAttribute("zen-workspace-id");
-      const ws = Ops.workspaceList(window).find(w => w.uuid === wsId);
-      const where = other.hasAttribute("zen-essential") ? "your Essentials"
-        : ws && wsId !== window.gZenWorkspaces?.activeWorkspace ? `workspace ${ws.name}` : "this workspace";
+      if (mode === "reuse") {
+        reuseOpenTab(tab, other).catch(error => Health.logError("reuse open tab failed", error));
+        return;
+      }
       const keys = helpers.keysFor("tab.otherCopies");
-      toast(`Also open in ${where}.${keys ? ` ${keys} goes there.` : ""}`);
+      toast(`Also open in ${whereText(other)}.${keys ? ` ${keys} goes there.` : ""}`);
     },
   };
 
@@ -1573,11 +1642,13 @@
   part("settings", () => {
     observe(Config.CHANGED_TOPIC, () => part("commands", () => {
       buildTree();
+      rememberDuplicates();
       scheduleSnapshots();
       if (browse?.active) browse.redraw();
     }));
     return Config.ready().then(() => {
       part("commands", buildTree);
+      rememberDuplicates();
       scheduleSnapshots();
     });
   });

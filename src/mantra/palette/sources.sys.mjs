@@ -125,15 +125,27 @@ export function fixupUrl(text) {
 }
 
 // where: "tab" (new tab, shown), "current", or "split" (new tab beside the
-// selected one).
-export function openUrl(win, url, where = "tab", postData = null) {
+// selected one). allowCopy returns the created tab so callers can mark it
+// exempt from duplicate reuse.
+export function openUrl(win, url, where = "tab", postData = null, { allowCopy = false } = {}) {
   if (where === "split") {
     const tab = win.gBrowser.addTrustedTab(url, { postData });
     const error = splitWithSelected(win, tab);
     if (error) win.gBrowser.selectedTab = tab;
-    return;
+    return tab;
+  }
+  if (where === "tab" && allowCopy) {
+    const tab = win.gBrowser.addTrustedTab(url, {
+      postData,
+      inBackground: false,
+      relatedToCurrent: true,
+      userContextId: win.gBrowser.selectedTab?.userContextId ?? 0,
+    });
+    win.gBrowser.selectedTab = tab;
+    return tab;
   }
   win.openTrustedLinkIn(url, where, { postData, inBackground: false });
+  return null;
 }
 
 function searchService() {

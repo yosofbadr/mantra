@@ -31,7 +31,7 @@ To find the profile folder, open `about:profiles` in Zen.
 | `tabMemory` | `true` | Memory in a tab's tooltip |
 | `transcriptTimes` | `false` | Times in a YouTube transcript, on screen and when you copy it |
 | `afterClose` | `"zen"` | Which tab shows after you close one: `"zen"` decides, `"last"` used, or `"parent"`, the tab that opened it |
-| `duplicates` | `"notify"` | The toast when a new tab's page is already open. `"off"` turns it off. |
+| `duplicates` | `"notify"` | When a new tab opens a page already open in the same container: `"notify"` shows a toast, `"reuse"` closes the new tab and switches to the open tab, `"off"` does nothing. `⌘. u d` toggles `"reuse"`. |
 | `snapshots` | `10` | How many snapshots to keep. `0` turns them off. |
 | `snapshotMinutes` | `30` | Minutes between snapshots, 5 to 1440 |
 | `keys` | `{}` | Chords to add or change. `null` removes one. |

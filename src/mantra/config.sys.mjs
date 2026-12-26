@@ -74,8 +74,9 @@ export const DEFAULTS = Object.freeze({
   // isn't saved.
   snapshots: 10,
   snapshotMinutes: 30,
-  // "notify": a toast when a new tab shows a page that is already open in
-  // another tab. "off": no toast.
+  // What to do when a new tab opens a page that is already open in another
+  // tab (in the same container): "notify" (a toast), "reuse" (close the new
+  // tab and switch to the open one) or "off".
   duplicates: "notify",
   // Search UI for ⌘L and for new tabs when Zen would show its floating search.
   newTab: "mantra",
@@ -192,7 +193,7 @@ const CHOICES = {
   space: ["dual", "leader"],
   theme: ["clean", "terminal"],
   afterClose: ["zen", "last", "parent"],
-  duplicates: ["notify", "off"],
+  duplicates: ["notify", "reuse", "off"],
   newTab: ["mantra", "zen"],
 };
 const RANGES = { spaceFollowMs: [0, 500], menuDelay: [0, 3000], snapshots: [0, 100], snapshotMinutes: [5, 24 * 60] };

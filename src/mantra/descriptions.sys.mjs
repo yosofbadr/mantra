@@ -243,6 +243,7 @@ export const DESCRIPTIONS = {
   "ui.themePicker": "Opens Zen's theme picker to change the window's colors and gradient.",
   "mantra.settings": "Opens Mantra's settings. Arrow keys change a value, ⌫ puts back the default.",
   "mantra.tabNumbers": "Shows or hides the relative numbers beside tabs in sidebar browse mode.",
+  "mantra.reuseTabs": "Turns automatic reuse of open tabs on or off and saves the choice in the config file.",
   "mantra.vim": "Turns Mantra's vim keys on or off and saves the choice in the config file.",
   "mantra.theme": "Switches Mantra's menus between the clean and terminal looks and saves the choice.",
   "mantra.openConfig": "Opens mantra.json in your default editor, creating it with the defaults if missing.",

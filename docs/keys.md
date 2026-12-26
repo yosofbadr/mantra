@@ -197,6 +197,7 @@ Press `⌘.`, let go, then press these keys. With the vim layer on, `Space` work
 | `u a` | Lists every loaded tab with its memory and CPU, busiest first, then Zen itself, graphics and extensions. Updates every 2 seconds. ⌘M sorts by memory, ⌘U unloads the picked tab. | `window.tasks` |
 | `u ,` | Opens Mantra's settings. Arrow keys change a value, ⌫ puts back the default. | `mantra.settings` |
 | `u n` | Shows or hides the relative numbers beside tabs in sidebar browse mode. | `mantra.tabNumbers` |
+| `u d` | Turns automatic reuse of open tabs on or off and saves the choice in the config file. | `mantra.reuseTabs` |
 | `u T` | Switches Mantra's menus between the clean and terminal looks and saves the choice. | `mantra.theme` |
 | `u o` | Opens mantra.json in your default editor, creating it with the defaults if missing. | `mantra.openConfig` |
 | `u r` | Reads mantra.json again so changed keys and settings apply without a restart. | `mantra.reloadConfig` |

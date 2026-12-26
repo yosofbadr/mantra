@@ -192,6 +192,24 @@ export function findRule(rules, uri) {
   return rules.find(rule => ruleMatches(rule, uri)) ?? null;
 }
 
+// Where `rule` would put `tab`: { userContextId, workspaceId }, or null when
+// the rule names a container or workspace that doesn't exist.
+export function ruleTarget(win, tab, rule) {
+  let userContextId = tab.userContextId ?? 0;
+  if (rule.container) {
+    const container = Browse.containers(win).find(c => c.name.toLowerCase() === rule.container.toLowerCase());
+    if (!container) return null;
+    userContextId = container.id;
+  }
+  let workspaceId = null;
+  if (rule.workspace && win.gZenWorkspaces) {
+    const ws = Ops.workspaceList(win).find(w => w.name.toLowerCase() === rule.workspace.toLowerCase());
+    if (!ws) return null;
+    workspaceId = ws.uuid;
+  }
+  return { userContextId, workspaceId };
+}
+
 // Applies a rule to a new tab that just started loading `uri`. Returns
 // text for a toast, or "" when the tab already is where the rule wants it.
 export async function applyRule(win, tab, rule, uri) {

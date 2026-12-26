@@ -690,7 +690,7 @@ class Palette {
       A(tab.muted ? "Unmute tab" : "Mute tab", () => tab.toggleMuteAudio(), { keep: true }),
       A("Copy URL", () => this.#copy(url)),
       A("Copy as Markdown link", () => this.#copy(`[${tab.label}](${url})`)),
-      A("Duplicate tab", () => (win.gBrowser.selectedTab = win.gBrowser.duplicateTab(tab))),
+      A("Duplicate tab", () => (win.gBrowser.selectedTab = Tidy.allowCopy(win.gBrowser.duplicateTab(tab)))),
       A("Close tab", () => {
         const undo = Undo.beforeClose(win, [tab]);
         win.gBrowser.removeTab(tab, { animate: true });
@@ -799,7 +799,10 @@ class Palette {
       acc: row.bookmarked ? "bookmark" : ago(row.lastVisit),
       row,
       actions: () => [
-        ...this.#navigationActions("Open", where => Sources.openUrl(win, row.url, where)),
+        ...this.#navigationActions("Open", where => Sources.openUrl(win, row.url, where), {
+          url: row.url,
+          allowCopy: () => Tidy.allowCopy(Sources.openUrl(win, row.url, "tab", null, { allowCopy: true })),
+        }),
         A("Copy URL", () => this.#copy(row.url)),
         A("Copy as Markdown link", () => this.#copy(`[${row.title || row.url}](${row.url})`)),
       ],
@@ -871,7 +874,10 @@ class Palette {
       acc: "URL",
       url,
       actions: () => [
-        ...this.#navigationActions("Open", where => Sources.openUrl(win, url, where)),
+        ...this.#navigationActions("Open", where => Sources.openUrl(win, url, where), {
+          url,
+          allowCopy: () => Tidy.allowCopy(Sources.openUrl(win, url, "tab", null, { allowCopy: true })),
+        }),
         A("Copy URL", () => this.#copy(url)),
       ],
     };
@@ -895,7 +901,22 @@ class Palette {
     };
   }
 
-  #navigationActions(verb, open) {
+  #navigationActions(verb, open, { url = null, allowCopy = null } = {}) {
+    const openCopy = url && this.#host.config().duplicates === "reuse"
+      ? Tidy.bestCopy(this.#win, Tidy.otherCopies(this.#win, null, {
+          sameContainer: true,
+          url,
+          userContextId: this.#win.gBrowser.selectedTab?.userContextId ?? 0,
+        }))
+      : null;
+    if (openCopy) {
+      return [
+        A("Switch to open tab", () => Sources.switchToTab(this.#win, openCopy), { hint: "↵" }),
+        ...(allowCopy ? [A("Open a new copy", allowCopy, { hint: "⌘↵" })] : []),
+        A(`${verb} in this tab`, () => open("current"), allowCopy ? {} : { hint: "⌘↵" }),
+        A(`${verb} in split view`, () => open("split")),
+      ];
+    }
     const tab = A(`${verb} in new tab`, () => open("tab"));
     const current = A(`${verb} in this tab`, () => open("current"));
     const actions = this.destination === "current" ? [current, tab] : [tab, current];
@@ -954,7 +975,13 @@ class Palette {
     return {
       ...item,
       actions: () => [
-        ...this.#navigationActions("Open", open),
+        ...this.#navigationActions("Open", open, {
+          url,
+          allowCopy: () => {
+            const resolved = Address.resolve(row.result);
+            if (resolved.url) Tidy.allowCopy(Sources.openUrl(this.#win, resolved.url, "tab", resolved.postData, { allowCopy: true }));
+          },
+        }),
         A("Copy URL", () => this.#copy(url)),
       ],
     };
@@ -1180,17 +1207,27 @@ class Palette {
         url: home ?? (link.kind === "bookmark" ? link.url : ""),
         meta: [["Keyword", link.keyword]],
       },
-      actions: () => ready
-        ? [
-            ...this.#navigationActions("Open", open),
+      actions: () => {
+        if (ready) {
+          const filled = Query.fill(link, arg);
+          return [
+            ...this.#navigationActions("Open", open, filled ? {
+              url: filled.url,
+              allowCopy: () => Tidy.allowCopy(Sources.openUrl(win, filled.url, "tab", filled.postData, { allowCopy: true })),
+            } : {}),
             A("Open in Glance", () => {
-              const filled = Query.fill(link, arg);
               if (filled) this.#toastError(Query.openGlance(win, filled.url));
             }),
-          ]
-        : home
-          ? this.#navigationActions("Open", where => Sources.openUrl(win, home, where))
-          : chip ? [] : [A(`Search ${link.name}`, () => this.#setEngine(link), { hint: "↵", keep: true })],
+          ];
+        }
+        if (home) {
+          return this.#navigationActions("Open", where => Sources.openUrl(win, home, where), {
+            url: home,
+            allowCopy: () => Tidy.allowCopy(Sources.openUrl(win, home, "tab", null, { allowCopy: true })),
+          });
+        }
+        return chip ? [] : [A(`Search ${link.name}`, () => this.#setEngine(link), { hint: "↵", keep: true })];
+      },
     };
   }
 

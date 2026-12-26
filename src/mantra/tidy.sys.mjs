@@ -166,12 +166,56 @@ export function sizeText(bytes) {
   return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 }
 
+// Tabs opened on purpose as a new copy (Duplicate tab, Palette "Open a new
+// copy"). Automatic reuse and the duplicate toast leave them alone.
+const allowedCopies = new WeakSet();
+
+export function allowCopy(tab) {
+  if (tab) allowedCopies.add(tab);
+  return tab;
+}
+
+export function isAllowedCopy(tab) {
+  return !!tab && allowedCopies.has(tab);
+}
+
+function samePageUrl(url) {
+  if (!url) return "";
+  try {
+    const parsed = new URL(url);
+    parsed.hash = "";
+    return parsed.href;
+  } catch {
+    return url.replace(/#.*$/, "");
+  }
+}
+
 // Other open tabs showing the same page (ignoring #fragments).
-export function otherCopies(win, tab) {
-  const strip = url => url.replace(/#.*$/, "");
-  const url = strip(Sources.tabUrl(tab));
-  if (!url || SKIP_URL.test(url)) return [];
-  return Ops.allTabs(win).filter(t => t !== tab && strip(Sources.tabUrl(t)) === url);
+// sameContainer: only tabs in the same container (userContextId).
+export function otherCopies(win, tab, { sameContainer = false, url = null, userContextId = null, skip = null } = {}) {
+  const target = samePageUrl(url ?? (tab ? Sources.tabUrl(tab) : ""));
+  if (!target || SKIP_URL.test(target)) return [];
+  const ctx = userContextId ?? tab?.userContextId ?? 0;
+  return Ops.allTabs(win).filter(t =>
+    t !== tab
+    && !skip?.has(t)
+    && (!sameContainer || (t.userContextId ?? 0) === ctx)
+    && samePageUrl(Sources.tabUrl(t)) === target);
+}
+
+// Picks which existing copy to switch to when more than one is open:
+// an established tab first, then pinned or essential, then this workspace,
+// then most recently used.
+export function bestCopy(win, copies, { fresh = null } = {}) {
+  if (!copies.length) return null;
+  if (copies.length === 1) return copies[0];
+  const activeWs = win.gZenWorkspaces?.activeWorkspace;
+  const inActive = t => isEssential(t) || !activeWs || t.getAttribute("zen-workspace-id") === activeWs;
+  return [...copies].sort((a, b) =>
+    Number(!!fresh?.has(a)) - Number(!!fresh?.has(b))
+    || Number(isEssential(b) || b.pinned) - Number(isEssential(a) || a.pinned)
+    || Number(inActive(b)) - Number(inActive(a))
+    || (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
 }
 
 // Section: stash (tabs put away in a list and closed)
