@@ -1,6 +1,6 @@
 # Mantra
 
-Use the [Zen browser](https://zen-browser.app) from your keyboard.
+Use the [Zen browser](https://zen-browser.app) from your keyboard. See more on the [Mantra website](https://mantra.yosofbadr.com).
 
 ![The Mantra palette open over a page](docs/images/palette.png)
 
@@ -31,3 +31,5 @@ You can also [install it from a clone](docs/install.md#from-a-clone).
 - [How it works](docs/architecture.md)
 
 Found a bug? [Open an issue](https://github.com/yosofbadr/mantra/issues/new/choose). Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+More tools by [Yosof Badr](https://yosofbadr.com).
