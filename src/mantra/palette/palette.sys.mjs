@@ -141,7 +141,8 @@ class Palette {
       this.#restoreFocus = !focused || focused.localName === "browser" ? null : focused;
       this.#openedAt = Date.now();
     }
-    const query = where === "current" ? this.#win.gURLBar.value || "" : "";
+    // Zen trims gURLBar.value to the host when unfocused; untrimmedValue keeps the full URL.
+    const query = where === "current" ? this.#win.gURLBar.untrimmedValue || this.#win.gURLBar.value || "" : "";
     this.#views = [first ? { query: "", cursor: 0, key: null, ...first }
       : { root: true, scope, engine, where, query, cursor: 0, key: null, marked: where ? null : new Map() }];
     // The tab list starts on the tab you're on, like the sidebar.

@@ -120,11 +120,17 @@ try:
         ex("window.__m13Tabs.push(gBrowser.selectedTab)")
 
     ex("gBrowser.selectedTab = window.__m13Tabs[0]; gBrowser.selectedBrowser.focus()")
+    full_url = "https://example.com/owner/repo?tab=1#top"
+    ex(f"gURLBar.setURI({{ uri: Services.io.newURI({json.dumps(full_url)}) }}); gBrowser.selectedBrowser.focus()")
     before = ex("return gBrowser.tabs.length")
     press("l")
     opened = wait_until("return document.getElementById('mantra-pal')?.hidden === false", 3)
     check("Cmd+L opens Mantra", opened, True)
     if opened:
+        check("Cmd+L shows and selects the full URL when Zen trims the bar", ex("""
+          const input = document.querySelector('#mantra-pal .zp-input');
+          return [input.value, input.selectionStart, input.selectionEnd];
+        """), [full_url, 0, len(full_url)])
         press("a")
         query(TARGET)
         act(ENTER)
@@ -132,6 +138,12 @@ try:
         check("Cmd+L navigates the current tab", ex("""return [
           gBrowser.tabs.length, gBrowser.selectedTab === window.__m13Tabs[0],
           gBrowser.selectedBrowser.currentURI.spec];"""), [before, True, TARGET])
+        press("l")
+        opened_blank = wait_until("return document.getElementById('mantra-pal')?.hidden === false", 3)
+        check("Cmd+L stays empty on about:blank", ex("""
+          return document.querySelector('#mantra-pal .zp-input')?.value;
+        """) if opened_blank else None, "")
+        close_search()
 
     _aex(f"await {CONFIG}.setConfigValue('newTab', 'zen')")
     press("l")
